@@ -81,12 +81,15 @@ jobs:
           done
           # The flags of package.json test:unit (and test:unit:serial), minus the globs.
           run_group() {
-            local loader="$1" conc="$2"; shift 2
+            local loader="$1" conc="$2" rc=0; shift 2
             echo "::group::node --test ($loader, concurrency $conc): $*"
+            # Called under ||, so set -e is off in here: keep node's exit code explicitly.
             node scripts/dev/with-env.mjs DISABLE_SQLITE_AUTO_BACKUP=true node --max-old-space-size=8192 \
               --import "$loader" --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts \
-              --test --test-force-exit --test-concurrency="$conc" "$@"
+              --test --test-force-exit --test-concurrency="$conc" "$@" || rc=$?
             echo "::endgroup::"
+            echo "node --test exit code: $rc"
+            return "$rc"
           }
           status=0
           if [ ${#main[@]} -gt 0 ]; then run_group tsx/esm 4 "${main[@]}" || status=1; fi
