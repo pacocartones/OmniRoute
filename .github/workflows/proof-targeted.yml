@@ -1,0 +1,109 @@
+name: Proof (targeted)
+
+# Fork-only helper of pacocartones/OmniRoute: runs only the named unit test files of one ref,
+# with the repository's own test:unit flags, and optionally ESLint on the changed files.
+# The full suite is the upstream pull request's own CI. Not meant for upstream.
+
+run-name: "proof ${{ inputs.ref }} :: ${{ inputs.tests }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit sha to test
+        required: true
+        type: string
+      tests:
+        description: Space-separated unit test files (tests/unit/...)
+        required: true
+        type: string
+      lint_paths:
+        description: Space-separated files for ESLint (optional)
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proof-targeted-${{ inputs.ref }}
+  cancel-in-progress: false
+
+env:
+  # Same as upstream ci.yml (top-level env and the test-unit job env).
+  OMNIROUTE_SKIP_SYSTEM_TRUST: "1"
+  JWT_SECRET: ci-test-secret-with-sufficient-length-for-validation
+  API_KEY_SECRET: ci-test-api-key-secret-long
+  DISABLE_SQLITE_AUTO_BACKUP: "true"
+
+jobs:
+  proof:
+    name: Targeted proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Show the tested commit
+        run: git log -1 --format='tested %H %s'
+      # Node and install exactly as upstream's test-unit job: CI_V8_NODE_VERSION, no
+      # package-manager cache, then the repository's own prepare-unit-storage action
+      # (npm ci with retry, ci-bun-gates install-scripts profile, check:node-runtime).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          package-manager-cache: false
+          node-version: "24.22.3"
+      - uses: ./.github/actions/prepare-unit-storage
+        with:
+          cache: "true"
+      - name: Unit tests (named files only)
+        env:
+          TESTS: ${{ inputs.tests }}
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: |
+          set -euo pipefail
+          main=() ; dash=() ; serial=()
+          for f in $TESTS; do
+            case "$f" in
+              *[!A-Za-z0-9_./-]*|*..*) echo "::error::bad test path: $f"; exit 2 ;;
+            esac
+            [ -f "$f" ] || { echo "::error::test file not found at this ref: $f"; exit 2; }
+            case "$f" in
+              tests/unit/serial/*) serial+=("$f") ;;
+              tests/unit/dashboard/*) dash+=("$f") ;;
+              tests/unit/*) main+=("$f") ;;
+              *) echo "::error::not a node:test unit file (tests/unit/...): $f"; exit 2 ;;
+            esac
+          done
+          # The flags of package.json test:unit (and test:unit:serial), minus the globs.
+          run_group() {
+            local loader="$1" conc="$2"; shift 2
+            echo "::group::node --test ($loader, concurrency $conc): $*"
+            node scripts/dev/with-env.mjs DISABLE_SQLITE_AUTO_BACKUP=true node --max-old-space-size=8192 \
+              --import "$loader" --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts \
+              --test --test-force-exit --test-concurrency="$conc" "$@"
+            echo "::endgroup::"
+          }
+          status=0
+          if [ ${#main[@]} -gt 0 ]; then run_group tsx/esm 4 "${main[@]}" || status=1; fi
+          if [ ${#dash[@]} -gt 0 ]; then run_group tsx 4 "${dash[@]}" || status=1; fi
+          if [ ${#serial[@]} -gt 0 ]; then run_group tsx/esm 1 "${serial[@]}" || status=1; fi
+          exit "$status"
+      - name: ESLint (named files only)
+        if: ${{ !cancelled() && inputs.lint_paths != '' }}
+        env:
+          LINT_PATHS: ${{ inputs.lint_paths }}
+          NODE_OPTIONS: --max-old-space-size=8192
+        run: |
+          set -euo pipefail
+          for f in $LINT_PATHS; do
+            case "$f" in
+              *[!A-Za-z0-9_./-]*|*..*|-*) echo "::error::bad lint path: $f"; exit 2 ;;
+            esac
+          done
+          # Same suppressions file and flags as package.json lint / scripts/quality/run-eslint-json.mjs.
+          npx --no-install eslint --suppressions-location config/quality/eslint-suppressions.json \
+            --pass-on-unpruned-suppressions --max-warnings 0 $LINT_PATHS
