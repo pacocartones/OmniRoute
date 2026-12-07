@@ -65,10 +65,11 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
         run: |
           set -euo pipefail
+          set -f  # paths such as tasks/[id]/route.ts are literal, never globs
           main=() ; dash=() ; serial=()
           for f in $TESTS; do
             case "$f" in
-              *[!A-Za-z0-9_./-]*|*..*) echo "::error::bad test path: $f"; exit 2 ;;
+              *[!A-Za-z0-9_./\[\]-]*|*..*) echo "::error::bad test path: $f"; exit 2 ;;
             esac
             [ -f "$f" ] || { echo "::error::test file not found at this ref: $f"; exit 2; }
             case "$f" in
@@ -99,9 +100,10 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
         run: |
           set -euo pipefail
+          set -f  # paths such as tasks/[id]/route.ts are literal, never globs
           for f in $LINT_PATHS; do
             case "$f" in
-              *[!A-Za-z0-9_./-]*|*..*|-*) echo "::error::bad lint path: $f"; exit 2 ;;
+              *[!A-Za-z0-9_./\[\]-]*|*..*|-*) echo "::error::bad lint path: $f"; exit 2 ;;
             esac
           done
           # Same suppressions file and flags as package.json lint / scripts/quality/run-eslint-json.mjs.
