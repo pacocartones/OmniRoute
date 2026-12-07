@@ -1,10 +1,11 @@
 name: Proof (targeted)
 
 # Fork-only helper of pacocartones/OmniRoute: runs only the named unit test files of one ref,
-# with the repository's own test:unit flags, and optionally ESLint on the changed files.
+# with the repository's own test:unit flags, and optionally ESLint on the changed files and
+# the new-code gates of upstream's Fast Quality Gates job against a base commit.
 # The full suite is the upstream pull request's own CI. Not meant for upstream.
 
-run-name: "proof ${{ inputs.ref }} :: ${{ inputs.tests }}"
+run-name: "proof ${{ inputs.ref }} :: ${{ inputs.tests }}${{ inputs.base_ref != '' && ' :: gates vs ' || '' }}${{ inputs.base_ref }}"
 
 on:
   workflow_dispatch:
@@ -14,11 +15,17 @@ on:
         required: true
         type: string
       tests:
-        description: Space-separated unit test files (tests/unit/...)
-        required: true
+        description: Space-separated unit test files (tests/unit/...); empty runs no tests
+        required: false
         type: string
+        default: ""
       lint_paths:
         description: Space-separated files for ESLint (optional)
+        required: false
+        type: string
+        default: ""
+      base_ref:
+        description: Upstream base sha; when set, run the new-code gates (complexity, dead code, TS7) against it
         required: false
         type: string
         default: ""
@@ -46,6 +53,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
+          # The new-code gates need the merge-base with base_ref, as upstream's fetch-depth: 0.
+          # String values: a bare 0 is falsy in an expression and would always yield 1.
+          fetch-depth: ${{ inputs.base_ref != '' && '0' || '1' }}
           persist-credentials: false
       - name: Show the tested commit
         run: git log -1 --format='tested %H %s'
@@ -60,6 +70,7 @@ jobs:
         with:
           cache: "true"
       - name: Unit tests (named files only)
+        if: ${{ inputs.tests != '' }}
         env:
           TESTS: ${{ inputs.tests }}
           NODE_OPTIONS: --max-old-space-size=8192
@@ -112,3 +123,30 @@ jobs:
           # Same suppressions file and flags as package.json lint / scripts/quality/run-eslint-json.mjs.
           npx --no-install eslint --suppressions-location config/quality/eslint-suppressions.json \
             --pass-on-unpruned-suppressions --max-warnings 0 $LINT_PATHS
+      # The new-code gates of upstream quality.yml «Fast Quality Gates» (step «Quality gates (all,
+      # non-fail-fast)»), with the same commands and the same non-fail-fast loop.
+      - name: New-code gates vs base_ref (complexity, dead code, TS7)
+        if: ${{ !cancelled() && inputs.base_ref != '' }}
+        env:
+          PR_BASE_SHA: ${{ inputs.base_ref }}
+          JWT_SECRET: ci-lint-secret-with-sufficient-length-for-validation
+          API_KEY_SECRET: ci-lint-api-key-secret-long
+        run: |
+          set -uo pipefail
+          case "$PR_BASE_SHA" in
+            *[!0-9a-f]*|"") echo "::error::base_ref must be a commit sha"; exit 2 ;;
+          esac
+          git cat-file -e "$PR_BASE_SHA^{commit}" || { echo "::error::base_ref not in the fetched history"; exit 2; }
+          failed=()
+          for g in complexity-ratchets dead-code; do
+            echo "::group::check:$g (new code)"
+            timeout --kill-after=30s 10m npm run "check:$g" -- --base-ref "$PR_BASE_SHA" || failed+=("$g")
+            echo "::endgroup::"
+          done
+          echo "::group::check:ts7-diagnostics-ratchet"
+          timeout --kill-after=30s 10m npm run check:ts7-diagnostics-ratchet -- --base-ref "$PR_BASE_SHA" || failed+=("ts7-diagnostics-ratchet")
+          echo "::endgroup::"
+          if (( ${#failed[@]} )); then
+            echo "::error::${#failed[@]} gate(s) failed: ${failed[*]}"
+            exit 1
+          fi
