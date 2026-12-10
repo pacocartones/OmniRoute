@@ -5,8 +5,6 @@
  * rather than inside it so the limits module stays under the file-size ratchet.
  */
 
-import { MAX_TIMER_TIMEOUT_MS } from "@/shared/utils/runtimeTimeouts";
-
 const DEFAULT_PROVIDER_LIMITS_SYNC_INTERVAL_MINUTES = 70;
 
 export function getProviderLimitsSyncIntervalMinutes(): number {
@@ -15,8 +13,7 @@ export function getProviderLimitsSyncIntervalMinutes(): number {
 }
 
 export function getProviderLimitsSyncIntervalMs(): number {
-  // Node arms a delay above MAX_TIMER_TIMEOUT_MS as 1ms, which would sync every millisecond.
-  return Math.min(getProviderLimitsSyncIntervalMinutes() * 60 * 1000, MAX_TIMER_TIMEOUT_MS);
+  return getProviderLimitsSyncIntervalMinutes() * 60 * 1000;
 }
 
 /** Default gap (ms) inserted between two consecutive OAuth quota fetches. */
