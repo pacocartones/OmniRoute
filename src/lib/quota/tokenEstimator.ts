@@ -100,7 +100,7 @@ export function estimateChatTokenCost(
       ? body.max_tokens
       : typeof body.max_completion_tokens === "number"
         ? body.max_completion_tokens
-        : typeof body.max_output_tokens === "number"
+        : typeof body.max_output_tokens === "string"
           ? body.max_output_tokens
           : undefined;
   const outputTokens =
