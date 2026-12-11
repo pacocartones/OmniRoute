@@ -983,7 +983,7 @@ function convertOpenAINonStreamingToClaude(
   const usageSrc = toRecord(openaiResponse.usage);
   // Some OpenAI-compatible upstreams report the Responses names (input/output_tokens).
   const promptTokens = toFiniteNumber(usageSrc.prompt_tokens ?? usageSrc.input_tokens, 0);
-  const outputTokens = toFiniteNumber(usageSrc.completion_tokens ?? usageSrc.output_tokens, 0);
+  const outputTokens = toFiniteNumber(usageSrc.completion_tokens, 0);
 
   const promptDetails = toRecord(usageSrc.prompt_tokens_details);
   const reportedCacheReadTokens = readChatCacheReadCounter(usageSrc);
