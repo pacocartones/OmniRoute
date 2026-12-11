@@ -17,7 +17,6 @@ export function geminiToOpenAIRequest(model, body, stream) {
     max_tokens?: number;
     temperature?: number;
     top_p?: number;
-    stop?: string[];
     tools?: Array<Record<string, unknown>>;
   } = {
     model: model,
@@ -37,13 +36,6 @@ export function geminiToOpenAIRequest(model, body, stream) {
     }
     if (config.topP !== undefined) {
       result.top_p = config.topP;
-    }
-    // stopSequences is Gemini's `stop`; drop empty and non-string entries.
-    if (Array.isArray(config.stopSequences)) {
-      const stop = config.stopSequences.filter(
-        (value) => typeof value === "string" && value !== ""
-      );
-      if (stop.length > 0) result.stop = stop;
     }
   }
 
