@@ -262,7 +262,7 @@ export function claudeToGeminiRequest(model, body, stream, credentials = null) {
   // `stopSequences: [null]`, which Gemini rejects with a 400 (as in openai-to-gemini.ts).
   const rawStop = body.stop_sequences ?? body.stop;
   const stopSequences = (Array.isArray(rawStop) ? rawStop : [rawStop]).filter(
-    (value) => typeof value === "string" && value !== ""
+    (value) => value !== ""
   );
   if (stopSequences.length > 0) {
     result.generationConfig.stopSequences = stopSequences;
