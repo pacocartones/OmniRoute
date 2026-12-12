@@ -86,7 +86,7 @@ function imageUrlToText(value: unknown): string {
 
 // An inline data: URI would copy the whole base64 payload into the prompt text.
 function imagePlaceholderText(url: string): string {
-  if (!url || /^data:/i.test(url.trim())) return "[Image]";
+  if (!url) return "[Image]";
   return `[Image: ${url}]`;
 }
 
