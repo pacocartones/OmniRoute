@@ -146,7 +146,7 @@ export const COPILOT_TOOLS: CopilotTool[] = [
       let output = `**${combos.length} combo(s) configured**\n\n`;
       for (const c of combos as any[]) {
         // A combo saved without isActive is active; only an explicit false disables it.
-        const active = c.isActive === false ? "⛔" : "✅";
+        const active = c.isActive !== true ? "⛔" : "✅";
         const targets = Array.isArray(c.models) ? c.models.length : 0;
         output += `${active} **${c.name}** — strategy: \`${c.strategy}\` — ${targets} target(s)\n`;
       }
