@@ -7,7 +7,6 @@ import { KeyMaskedDisplay } from "../../tui-components/KeyMaskedDisplay.jsx";
 const SCHEMA = [
   { key: "label", header: "Label", width: 20 },
   { key: "key", header: "Key", width: 24 },
-  { key: "scope", header: "Scope", width: 12 },
   { key: "active", header: "Active", width: 8, formatter: (v) => (v ? "✓" : "✗") },
 ];
 
@@ -29,10 +28,9 @@ export default function Keys({ baseUrl, apiKey }) {
           return (
             <DataTable
               rows={rows.map((k) => ({
-                label: k.label ?? k.id,
-                key: k.key ? `${k.key.slice(0, 6)}***${k.key.slice(-4)}` : "***",
-                scope: k.scope ?? "all",
-                active: k.active !== false,
+                label: k.name,
+                key: `${k.keyPrefix}***`,
+                active: k.isActive,
               }))}
               schema={SCHEMA}
               selectable
