@@ -445,7 +445,7 @@ export function getProviderBaseUrlHint(
 ) {
   const localProvider = getLocalProviderMetadata(providerId);
   if (localProvider && t) {
-    return t("localServerBaseUrlHint", {
+    return t("localProviderBaseUrlHint", {
       provider: localProvider.name || providerId,
       baseUrl: getProviderBaseUrlDefault(providerId),
     });

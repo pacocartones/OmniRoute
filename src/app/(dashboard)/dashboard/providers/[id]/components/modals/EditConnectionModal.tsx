@@ -337,7 +337,7 @@ export default function EditConnectionModal({
     ? getWebSessionCredentialHint(t, webSessionCredential, providerDisplayName, true)
     : (vertexCredentialHint ??
       (isLocalSelfHostedProvider
-        ? t("localServerApiKeyOptionalHint", {
+        ? t("localProviderApiKeyOptionalHint", {
             provider: localProviderMetadata?.name || provider || "",
           })
         : apiKeyOptional
