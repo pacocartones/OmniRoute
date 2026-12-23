@@ -1,0 +1,105 @@
+name: ia runner
+# Fork-only: proves the v2 heads of ia2 and ia3. Not meant for upstream.
+on:
+  push:
+    branches: [pc/ia6-runner]
+permissions:
+  contents: read
+env:
+  OMNIROUTE_SKIP_SYSTEM_TRUST: "1"
+  JWT_SECRET: ci-test-secret-with-sufficient-length-for-validation
+  API_KEY_SECRET: ci-test-api-key-secret-long
+  DISABLE_SQLITE_AUTO_BACKUP: "true"
+  BASE_SHA: af95c21fae208068a498a274b58ba1f89e61ee49
+  T2: tests/unit/ui/connection-row-model-row-texts.test.tsx
+  T3: tests/unit/ui/provider-setup-help-texts.test.tsx
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { leg: proof, n: 2, times: 10, heads: "red:52b316eadda8173b0ec1074fabcf58cbfd8c5b06 green:76a387c5255c16b2e200e0e1ba7e6a090a4c1b79 revert:e54ab40d6f883309932fea98d546b08668c53c7f" }
+          - { leg: proof, n: 3, times: 1, heads: "red:a5d2edc932dd5e24b9cb6b8470f407d73cd38026 green:3da480faabed99365e3fac2119feb335f95171a9 revert:45dac895fd22e084588aedcd353a36a8187b297c" }
+          - { leg: neighbours, n: 2, heads: "green:76a387c5255c16b2e200e0e1ba7e6a090a4c1b79" }
+          - { leg: neighbours, n: 3, heads: "green:3da480faabed99365e3fac2119feb335f95171a9" }
+          - { leg: gates, n: 2, heads: "green:76a387c5255c16b2e200e0e1ba7e6a090a4c1b79" }
+          - { leg: gates, n: 3, heads: "green:3da480faabed99365e3fac2119feb335f95171a9" }
+    name: ${{ matrix.leg }} ia${{ matrix.n }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: af95c21fae208068a498a274b58ba1f89e61ee49
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          package-manager-cache: false
+          node-version: "24.22.3"
+      - uses: ./.github/actions/prepare-unit-storage
+        with:
+          cache: "true"
+      - name: Red, green, revert
+        if: matrix.leg == 'proof'
+        env:
+          HEADS: ${{ matrix.heads }}
+          n: ${{ matrix.n }}
+          TIMES: ${{ matrix.times }}
+        run: |
+          bad=0; v="T$n"; t="${!v}"
+          for h in $HEADS; do
+            LEG=${h%%:*}; k=$TIMES; [ $LEG != revert ] || k=1
+            git checkout -q --force --detach "${h#*:}"
+            echo "##### ia$n $LEG tested $(git log -1 --format='%H %s')"
+            for i in $(seq $k); do
+              rc=0; npx --no-install vitest run --config vitest.config.ts "$t" > out.txt 2>&1 || rc=$?
+              if [ $i = 1 ]; then cat out.txt; else grep -E "Tests  " out.txt || true; fi
+              echo "##### ia$n $LEG $i exit $rc"; rm -f out.txt
+              if [ "$LEG" = green ]; then [ $rc = 0 ] || bad=1; else [ $rc != 0 ] || bad=1; fi
+            done
+          done
+          exit $bad
+      - name: Neighbouring UI and unit tests
+        if: matrix.leg == 'neighbours'
+        env:
+          HEADS: ${{ matrix.heads }}
+          n: ${{ matrix.n }}
+          OMNIROUTE_GATE_MODE: pr
+        run: |
+          bad=0; git checkout -q --force --detach "${HEADS#*:}"
+          echo "##### ia$n neighbours tested $(git log -1 --format='%H %s')"
+          rc=0; npx --no-install vitest run --config vitest.config.ts dashboard/providers/ tests/unit/ui/ > out.txt 2>&1 || rc=$?
+          grep -E "FAIL|Test Files|Tests " out.txt | sort -u | head -40 || true; echo "##### ia$n vitest neighbours exit $rc"; [ $rc = 0 ] || bad=1
+          mapfile -t u < <(git grep -lE "providerPageHelpers|ConnectionRow|CustomModelsSection|SearchProviderCard|(AddApiKey|EditConnection)Modal|webSessionCredentials" HEAD -- 'tests/unit/*.test.ts' | sed 's/^HEAD://' | grep -v '/dashboard/')
+          rc=0; node --import tsx/esm --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts --test --test-force-exit --test-concurrency=4 $( (ls tests/unit/i18n-*.test.ts; printf '%s\n' "${u[@]}") | sort -u) > out.txt 2>&1 || rc=$?
+          grep -E "^✖|^not ok" out.txt | head -20 || true; tail -n 9 out.txt; echo "##### ia$n unit neighbours exit $rc"; [ $rc = 0 ] || bad=1
+          rc=0; node --import tsx/esm --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts --test --test-force-exit tests/unit/i18n-route-namespaces.test.ts tests/unit/i18n-route-provider-coverage.test.ts || rc=$?
+          echo "##### ia$n route namespaces exit $rc"; [ $rc = 0 ] || bad=1
+          exit $bad
+      - name: i18n checks, format, lint and new-code gates
+        if: matrix.leg == 'gates'
+        env:
+          HEADS: ${{ matrix.heads }}
+          n: ${{ matrix.n }}
+          OMNIROUTE_GATE_MODE: pr
+        run: |
+          bad=0; git checkout -q --force --detach "${HEADS#*:}"
+          echo "##### ia$n gates tested $(git log -1 --format='%H %s')"
+          run() { echo "--- $*" | cut -c1-200; rc=0; "$@" > out.txt 2>&1 || rc=$?; tail -n 12 out.txt; [ $rc = 0 ] || grep -E "✖|✗|rror" out.txt | head -20 || true; echo "##### ia$n exit $rc: $1 $2 $3"; rm -f out.txt; [ $rc = 0 ] || bad=1; }
+          mapfile -t files < <(git diff --name-only "$BASE_SHA" HEAD)
+          mapfile -t code < <(printf '%s\n' "${files[@]}" | grep -E '[.]tsx?$')
+          run npm run i18n:check-ui-coverage -- --threshold=65
+          run npm run check:ui-icu
+          run node scripts/i18n/check-key-completeness.mjs --mode=pr
+          run node scripts/i18n/check-ui-value-drift.mjs --mode=pr
+          run npm run i18n:check-glossary
+          run node scripts/check/check-pr-derived-paths.mjs --mode=pr
+          run npx --no-install prettier --check "${files[@]}"
+          npx --no-install prettier --write "${files[@]}" > /dev/null; git diff; git checkout -q -- .
+          run npx --no-install eslint --suppressions-location config/quality/eslint-suppressions.json --pass-on-unpruned-suppressions --max-warnings 0 "${code[@]}"
+          run npm run check:dashboard-typecheck
+          run node scripts/check/check-file-size.mjs --base-ref "$BASE_SHA"
+          for g in complexity-ratchets dead-code ts7-diagnostics-ratchet; do run npm run "check:$g" -- --base-ref "$BASE_SHA"; done
+          exit $bad
