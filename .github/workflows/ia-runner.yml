@@ -1,0 +1,102 @@
+name: ia runner
+# Fork-only: runs the named Vitest files and i18n checks of the ia heads. Not meant for upstream.
+on:
+  push:
+    branches: [pc/ia0-runner]
+permissions:
+  contents: read
+env:
+  OMNIROUTE_SKIP_SYSTEM_TRUST: "1"
+  JWT_SECRET: ci-test-secret-with-sufficient-length-for-validation
+  API_KEY_SECRET: ci-test-api-key-secret-long
+  DISABLE_SQLITE_AUTO_BACKUP: "true"
+  BASE_SHA: 25c9df9db7355a91ca5c25c8cc1e232ec103d72a
+  T1: tests/unit/ui/connection-form-field-texts.test.tsx
+  T2: tests/unit/ui/connection-row-model-row-texts.test.tsx
+  T4: tests/unit/ui/empty-connections-actions-i18n.test.tsx
+  T5: tests/unit/ui/combo-list-controls-i18n.test.tsx
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - leg: red
+            heads: "1:293c2f6e47626f28abe2ddc80e98ea5b4b6507ca 2:3a1f5277b6809fcad8188bfad3d4cf0f3f319f2e 4:de3749e64d5c11d4f36c91542c6733b55e3c59a8 5:0bbba060f0ad920a3f76010d6b910f199f551a98"
+          - leg: green
+            heads: "1:8f7d4e2073de922b6c0a201558cdaea30b81e95d 2:76ba580be5b2ee0e1d0133988e0e82c5d7219c01 4:49e7dfa84ae7a0e1a814834568c7142d0e982fa6 5:0e4922e248b11d4d24eb98c3251e9c90c97ccfa6"
+          - leg: revert
+            heads: "1:e0f9c174d5aa001ab54f6b218c7b93d9fbf82e99 2:4bc8796bd852a5357a108007e9a5c7e38f63df24 4:9fb7fd15fc780e5badd18d058df9aa0c5755d927 5:a5d25354c0bc41812323646356bb998c1405e406"
+          - leg: gates
+            heads: "1:8f7d4e2073de922b6c0a201558cdaea30b81e95d 2:76ba580be5b2ee0e1d0133988e0e82c5d7219c01 3:28cbb0e8e1d290274a3758618dd32bf072b4b1bc 4:49e7dfa84ae7a0e1a814834568c7142d0e982fa6 5:0e4922e248b11d4d24eb98c3251e9c90c97ccfa6"
+    name: ${{ matrix.leg }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: 25c9df9db7355a91ca5c25c8cc1e232ec103d72a
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          package-manager-cache: false
+          node-version: "24.22.3"
+      - uses: ./.github/actions/prepare-unit-storage
+        with:
+          cache: "true"
+      - name: Vitest
+        if: matrix.leg != 'gates'
+        env:
+          HEADS: ${{ matrix.heads }}
+          LEG: ${{ matrix.leg }}
+        run: |
+          bad=0
+          for h in $HEADS; do
+            n=${h%%:*}; v="T$n"; t="${!v}"
+            git checkout -q --force --detach "${h#*:}"
+            echo "##### ia$n $LEG tested $(git log -1 --format='%H %s')"
+            rc=0; npx --no-install vitest run --config vitest.config.ts "$t" || rc=$?
+            echo "##### ia$n $LEG exit $rc"
+            if [ "$LEG" = green ]; then [ $rc = 0 ] || bad=1; else [ $rc != 0 ] || bad=1; fi
+          done
+          exit $bad
+      - name: Neighbouring UI tests
+        if: matrix.leg == 'green' && !cancelled()
+        env:
+          HEADS: ${{ matrix.heads }}
+        run: |
+          bad=0
+          for h in $HEADS; do
+            n=${h%%:*}; git checkout -q --force --detach "${h#*:}"
+            rc=0; npx --no-install vitest run --config vitest.config.ts dashboard/providers/ tests/unit/ui/connection tests/unit/ui/kit-empty tests/unit/ui/combo tests/unit/ui/chatgpt tests/unit/ui/edit-connection tests/unit/dashboard/edit-connection > out.txt 2>&1 || rc=$?
+            echo "##### ia$n neighbours exit $rc"; grep -E "FAIL|Test Files|Tests " out.txt | sort -u | head -40; rm -f out.txt
+            [ $rc = 0 ] || bad=1
+          done
+          exit $bad
+      - name: i18n checks, format, lint and unit neighbours
+        if: matrix.leg == 'gates'
+        env:
+          HEADS: ${{ matrix.heads }}
+          OMNIROUTE_GATE_MODE: pr
+        run: |
+          bad=0
+          run() { echo "--- ia$n $*" | cut -c1-200; rc=0; "$@" > out.txt 2>&1 || rc=$?; tail -n 12 out.txt; [ $rc = 0 ] || { grep -E "not ok|✖|rror" out.txt | head -20 || true; }; echo "##### ia$n exit $rc: $1 $2 $3"; rm -f out.txt; [ $rc = 0 ] || bad=1; }
+          for h in $HEADS; do
+            n=${h%%:*}; git checkout -q --force --detach "${h#*:}"
+            echo "##### ia$n gates tested $(git log -1 --format='%H %s')"
+            mapfile -t files < <(git diff --name-only "$BASE_SHA" HEAD)
+            mapfile -t code < <(printf '%s\n' "${files[@]}" | grep -E '[.]tsx?$')
+            run npm run i18n:check-ui-coverage -- --threshold=65
+            run npm run check:ui-icu
+            run node scripts/i18n/check-key-completeness.mjs --mode=pr
+            run node scripts/i18n/check-ui-value-drift.mjs --mode=pr
+            run npm run i18n:check-glossary
+            run node scripts/check/check-pr-derived-paths.mjs --mode=pr
+            run npx --no-install prettier --check "${files[@]}"
+            run npx --no-install eslint --suppressions-location config/quality/eslint-suppressions.json --pass-on-unpruned-suppressions --max-warnings 0 "${code[@]}"
+            run npm run check:dashboard-typecheck
+            run node --import tsx/esm --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts --test --test-force-exit --test-concurrency=4 tests/unit/i18n-*.test.ts tests/unit/grokweb-cookie-ua-hint-7567.test.ts tests/unit/provider-page-helpers-3501.test.ts tests/unit/provider-connection-row-mobile-layout.test.ts tests/unit/ui-kit-adoption-a4.test.ts tests/unit/noauth-*.test.ts
+          done
+          exit $bad
