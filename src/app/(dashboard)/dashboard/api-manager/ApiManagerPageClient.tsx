@@ -872,7 +872,7 @@ export default function ApiManagerPageClient() {
                           className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-info/10 text-info text-xs font-medium hover:bg-info/20 transition-colors"
                         >
                           <Icon name="cable" size={14} />
-                          {key.allowedConnections!.length} conn
+                          {t("connectionsCount", { count: key.allowedConnections!.length })}
                         </Link>
                       )}
                       {hasExclusiveLeaseScope && (
@@ -890,17 +890,17 @@ export default function ApiManagerPageClient() {
                           className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-chart-4/10 text-chart-4-ink text-xs font-medium hover:bg-chart-4/20 transition-colors"
                         >
                           <Icon name="hub" size={14} />
-                          {key.allowedCombos!.length} combos
+                          {t("combosCount", { count: key.allowedCombos!.length })}
                         </Link>
                       )}
                       {noLogEnabled && (
                         <Badge size="sm" tone="chart-3" icon="visibility_off">
-                          No-Log
+                          {t("noLogBadge")}
                         </Badge>
                       )}
                       {key.autoResolve && (
                         <Badge size="sm" variant="info" icon="auto_fix_high">
-                          Auto-Resolve
+                          {t("autoResolve")}
                         </Badge>
                       )}
                       {hasJsonStreamDefault && (
@@ -915,17 +915,17 @@ export default function ApiManagerPageClient() {
                       )}
                       {key.usageLimitEnabled === true && (
                         <Badge size="sm" variant="success" icon="paid">
-                          USD quota
+                          {t("usdQuotaBadge")}
                         </Badge>
                       )}
                       {hasProviderQuotaBypass && (
                         <Badge size="sm" variant="warning" icon="alt_route">
-                          Bypass quota policy
+                          {t("bypassProviderQuota")}
                         </Badge>
                       )}
                       {hasSessionLimit && (
                         <Badge size="sm" tone="chart-3" icon="group">
-                          Sessions: {activeSessions}/{maxSessions}
+                          {t("sessionsBadge", { active: activeSessions, max: maxSessions })}
                         </Badge>
                       )}
                       {deviceCount > 0 && (
@@ -945,7 +945,7 @@ export default function ApiManagerPageClient() {
                       )}
                       {hasManageScope && (
                         <Badge size="sm" variant="error" icon="admin_panel_settings">
-                          manage
+                          {t("filterTypeManage")}
                         </Badge>
                       )}
                       {!keyIsActive && (
@@ -960,12 +960,12 @@ export default function ApiManagerPageClient() {
                       )}
                       {key.isBanned && (
                         <Badge size="sm" variant="error" icon="gavel" className="animate-pulse">
-                          BANNED
+                          {t("filterStatusBanned")}
                         </Badge>
                       )}
                       {key.expiresAt && new Date(key.expiresAt).getTime() < Date.now() && (
                         <Badge size="sm" icon="event_busy">
-                          EXPIRED
+                          {t("filterStatusExpired")}
                         </Badge>
                       )}
                     </div>
@@ -1005,8 +1005,8 @@ export default function ApiManagerPageClient() {
                       <a
                         href={`/dashboard/costs?range=all&apiKeyIds=${encodeURIComponent(key.id)}&groupBy=model`}
                         className="p-2 hover:bg-success/10 rounded text-text-muted hover:text-success opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all"
-                        title={`View costs for ${key.name}`}
-                        aria-label={`View costs for ${key.name}`}
+                        title={t("viewCostsFor", { name: key.name })}
+                        aria-label={t("viewCostsFor", { name: key.name })}
                       >
                         <Icon name="payments" size={18} />
                       </a>
