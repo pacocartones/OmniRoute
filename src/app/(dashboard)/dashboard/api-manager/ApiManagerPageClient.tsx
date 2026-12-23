@@ -890,7 +890,7 @@ export default function ApiManagerPageClient() {
                           className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-chart-4/10 text-chart-4-ink text-xs font-medium hover:bg-chart-4/20 transition-colors"
                         >
                           <Icon name="hub" size={14} />
-                          {t("templateSummaryCombosCount", { count: key.allowedCombos!.length })}
+                          {key.allowedCombos!.length} combos
                         </Link>
                       )}
                       {noLogEnabled && (
@@ -900,7 +900,7 @@ export default function ApiManagerPageClient() {
                       )}
                       {key.autoResolve && (
                         <Badge size="sm" variant="info" icon="auto_fix_high">
-                          {t("autoResolve")}
+                          Auto-Resolve
                         </Badge>
                       )}
                       {hasJsonStreamDefault && (
@@ -920,7 +920,7 @@ export default function ApiManagerPageClient() {
                       )}
                       {hasProviderQuotaBypass && (
                         <Badge size="sm" variant="warning" icon="alt_route">
-                          {t("bypassProviderQuota")}
+                          Bypass quota policy
                         </Badge>
                       )}
                       {hasSessionLimit && (
@@ -945,7 +945,7 @@ export default function ApiManagerPageClient() {
                       )}
                       {hasManageScope && (
                         <Badge size="sm" variant="error" icon="admin_panel_settings">
-                          {t("filterTypeManage")}
+                          manage
                         </Badge>
                       )}
                       {!keyIsActive && (
@@ -960,12 +960,12 @@ export default function ApiManagerPageClient() {
                       )}
                       {key.isBanned && (
                         <Badge size="sm" variant="error" icon="gavel" className="animate-pulse">
-                          {t("filterStatusBanned")}
+                          BANNED
                         </Badge>
                       )}
                       {key.expiresAt && new Date(key.expiresAt).getTime() < Date.now() && (
                         <Badge size="sm" icon="event_busy">
-                          {t("filterStatusExpired")}
+                          EXPIRED
                         </Badge>
                       )}
                     </div>
@@ -1005,8 +1005,8 @@ export default function ApiManagerPageClient() {
                       <a
                         href={`/dashboard/costs?range=all&apiKeyIds=${encodeURIComponent(key.id)}&groupBy=model`}
                         className="p-2 hover:bg-success/10 rounded text-text-muted hover:text-success opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all"
-                        title={t("viewCostsFor", { name: key.name })}
-                        aria-label={t("viewCostsFor", { name: key.name })}
+                        title={`View costs for ${key.name}`}
+                        aria-label={`View costs for ${key.name}`}
                       >
                         <Icon name="payments" size={18} />
                       </a>
