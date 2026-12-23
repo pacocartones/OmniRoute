@@ -340,8 +340,7 @@
       "name": "Norsk",
       "native": "Norsk",
       "english": "Norwegian",
-      "flag": "🇳🇴",
-      "aliases": ["nb", "nn"]
+      "flag": "🇳🇴"
     },
     {
       "code": "or",
