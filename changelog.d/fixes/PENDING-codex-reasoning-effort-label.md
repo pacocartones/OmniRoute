@@ -1,0 +1,1 @@
+- **fix(dashboard):** The Codex card on the CLI tools page labels its reasoning effort selector in the chosen language instead of showing the raw key `cliTools.reasoningEffort` ([#PENDING](https://github.com/cheaper-inference/OmniRoute/pull/PENDING))
