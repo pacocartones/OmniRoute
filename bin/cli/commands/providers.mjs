@@ -407,16 +407,6 @@ async function retireQuotaSnapshotsAfterRotate(connectionId) {
   }
 }
 
-/**
- * A translated prompt can show its own yes letter (`[s/N]` in pt-BR, `[o/N]` in fr), so that
- * letter and the language's word for yes count as well as y / yes.
- */
-function isYesAnswer(prompt, answer) {
-  if (/^y(es|s)?$/i.test(answer)) return true;
-  const shownLetter = /\[([^\]/]+)\/[^\]/]+\]\s*$/.exec(prompt)?.[1];
-  return [shownLetter, t("common.yes")].some((yes) => yes?.toLowerCase() === answer.toLowerCase());
-}
-
 export async function runProvidersRotateCommand(selector, opts = {}) {
   if (!selector) {
     console.error("Provider connection id or name is required.");
@@ -481,13 +471,17 @@ export async function runProvidersRotateCommand(selector, opts = {}) {
   if (!opts.yes) {
     const readline = await import("node:readline");
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    const prompt = t("providers.rotate.confirmPrompt", {
-      name: connection.name,
-      id: connection.id.slice(0, 8),
-    });
-    const answer = await new Promise((resolve) => rl.question(prompt, resolve));
+    const answer = await new Promise((resolve) =>
+      rl.question(
+        t("providers.rotate.confirmPrompt", {
+          name: connection.name,
+          id: connection.id.slice(0, 8),
+        }),
+        resolve
+      )
+    );
     rl.close();
-    if (!isYesAnswer(prompt, answer)) {
+    if (!/^y(es|s)?$/i.test(answer)) {
       console.log(t("common.cancelled"));
       return 0;
     }

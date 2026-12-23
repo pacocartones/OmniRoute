@@ -6,7 +6,6 @@ import {
   removeModelContextOverride,
 } from "./db/modelContextOverrides";
 import { invalidateDbCache } from "./db/readCache";
-import { MAX_TIMER_TIMEOUT_MS } from "@/shared/utils/runtimeTimeouts";
 
 /**
  * Feature 5004 — self-correcting context-window reconciler.
@@ -230,8 +229,7 @@ function resolveIntervalMs(): number {
   if (raw === undefined) return DEFAULT_INTERVAL_MS;
   const seconds = Number(raw);
   if (!Number.isFinite(seconds) || seconds <= 0) return 0; // 0/invalid → disabled
-  // Node arms a delay above MAX_TIMER_TIMEOUT_MS as 1ms, which would reconcile every millisecond.
-  return Math.min(Math.floor(seconds * 1000), MAX_TIMER_TIMEOUT_MS);
+  return Math.floor(seconds * 1000);
 }
 
 /**
