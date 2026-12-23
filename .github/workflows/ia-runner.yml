@@ -21,12 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { leg: proof, n: 2, times: 10, heads: "red:52b316eadda8173b0ec1074fabcf58cbfd8c5b06 green:76a387c5255c16b2e200e0e1ba7e6a090a4c1b79 revert:e54ab40d6f883309932fea98d546b08668c53c7f" }
-          - { leg: proof, n: 3, times: 1, heads: "red:a5d2edc932dd5e24b9cb6b8470f407d73cd38026 green:3da480faabed99365e3fac2119feb335f95171a9 revert:45dac895fd22e084588aedcd353a36a8187b297c" }
-          - { leg: neighbours, n: 2, heads: "green:76a387c5255c16b2e200e0e1ba7e6a090a4c1b79" }
-          - { leg: neighbours, n: 3, heads: "green:3da480faabed99365e3fac2119feb335f95171a9" }
-          - { leg: gates, n: 2, heads: "green:76a387c5255c16b2e200e0e1ba7e6a090a4c1b79" }
-          - { leg: gates, n: 3, heads: "green:3da480faabed99365e3fac2119feb335f95171a9" }
+          - { leg: proof, n: 3, times: 1, heads: "red:227baf1656433f83ab932326742b057a717cd834 green:be6e5832568c97d92dbcdca4ccb5ef9d4d52c380 revert:f99c6fb7ce97e78387a4f5f22b996896f84b22a2" }
+          - { leg: neighbours, n: 3, heads: "green:be6e5832568c97d92dbcdca4ccb5ef9d4d52c380" }
+          - { leg: gates, n: 3, heads: "green:be6e5832568c97d92dbcdca4ccb5ef9d4d52c380" }
     name: ${{ matrix.leg }} ia${{ matrix.n }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
