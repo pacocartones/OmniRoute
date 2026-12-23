@@ -1,0 +1,1 @@
+- **fix(dashboard):** The empty list, loading, load-more and generating texts of the Conversations page follow the chosen language ([#PENDING](https://github.com/cheaper-inference/OmniRoute/pull/PENDING))
