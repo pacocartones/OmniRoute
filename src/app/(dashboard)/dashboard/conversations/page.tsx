@@ -182,7 +182,6 @@ function ConversationLogView({
   livePartialText: string;
 }) {
   const t = useTranslations("conversations");
-  const tc = useTranslations("common");
   if (nodes.length === 0 && !livePartialText) {
     return <div className="text-sm text-text-muted py-4">{t("noTurns")}</div>;
   }
@@ -196,7 +195,7 @@ function ConversationLogView({
           onClick={onLoadOlder}
           disabled={loadingMore}
         >
-          {loadingMore ? tc("loading") : tc("loadMore")}
+          {loadingMore ? "Loading…" : "Load more"}
         </Button>
       )}
       {nodes.map((node) => (
@@ -206,7 +205,7 @@ function ConversationLogView({
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-1.5 text-3xs text-warning">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-warning animate-pulse" />
-            {t("generating")}
+            Generating…
           </div>
           <ChatBubble
             turn={{
@@ -223,7 +222,6 @@ function ConversationLogView({
 function ConversationsPageContent() {
   const t = useTranslations("conversations");
   const tSidebar = useTranslations("sidebar");
-  const tc = useTranslations("common");
   const router = useRouter();
   const searchParams = useSearchParams();
   // Read once on mount, mirroring dashboard/logs/page.tsx (#6830/#8354): re-reading the
@@ -856,7 +854,7 @@ function ConversationsPageContent() {
 
       {!loading && conversations.length === 0 && (
         <div className="flex items-center justify-center py-12 text-text-muted text-sm">
-          {t("noConversations")}
+          No multi-turn conversations yet.
         </div>
       )}
 
@@ -888,7 +886,7 @@ function ConversationsPageContent() {
                     <StalledBadge isStalled={row.isStalled} />
                   </span>
                   <span className="font-mono text-xs text-text-muted shrink-0">
-                    {t("turnsCount", { count: row.turnCount })}
+                    {row.turnCount} turns
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1030,7 +1028,7 @@ function ConversationsPageContent() {
             </div>
             <div ref={attachContent} className="p-4 sm:p-6">
               {conversationLoading ? (
-                <div className="text-sm text-text-muted py-4">{tc("loading")}</div>
+                <div className="text-sm text-text-muted py-4">Loading…</div>
               ) : (
                 <ConversationLogView
                   nodes={conversationNodes}

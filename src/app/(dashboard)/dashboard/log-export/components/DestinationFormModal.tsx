@@ -174,7 +174,6 @@ function DestinationField({
   error,
   onChange,
 }: DestinationFieldProps) {
-  const t = useTranslations("logExport");
   if (field.type === "boolean") {
     return (
       <Checkbox
@@ -204,7 +203,7 @@ function DestinationField({
   const keepSecret = canKeepSecret(field, editing, hasClientValidation);
   const required = hasClientValidation && field.required && !keepSecret;
   const label = `${field.labelFallback}${!hasClientValidation && field.required ? " *" : ""}`;
-  const placeholder = keepSecret ? t("keepStoredValue") : field.placeholder;
+  const placeholder = keepSecret ? "Leave blank to keep the stored value" : field.placeholder;
   if (field.type === "textarea") {
     return (
       <DestinationTextarea
@@ -254,7 +253,6 @@ function DestinationForm({
   onSubmit,
 }: Omit<DestinationFormModalProps, "open">) {
   const t = useTranslations("logExport");
-  const tc = useTranslations("common");
   const [startFromCurrentPosition, setStartFromCurrentPosition] = useState(false);
   const [name, setName] = useState(editing?.name ?? "");
   const [typeId, setTypeId] = useState(editing?.type ?? types[0]?.id ?? "");
@@ -340,17 +338,17 @@ function DestinationForm({
   return (
     <div className="flex flex-col gap-4">
       <Input
-        label={`${t("fieldName")}${hasClientValidation ? "" : " *"}`}
+        label={hasClientValidation ? "Name" : "Name *"}
         required={hasClientValidation}
         error={fieldError("name")}
-        placeholder={t("fieldNamePlaceholder")}
+        placeholder="Production warehouse"
         value={name}
         onChange={(event) => edit(setName)(event.target.value)}
       />
 
       <Select
         id="destination-type"
-        label={t("fieldType")}
+        label="Destination type"
         value={typeId}
         disabled={Boolean(editing)}
         onChange={(event) => handleTypeChange(event.target.value)}
@@ -372,18 +370,18 @@ function DestinationForm({
 
       <div className="grid grid-cols-2 gap-3">
         <NumberInput
-          label={t("fieldBatchSize")}
+          label="Batch size"
           min={numericMin}
           error={fieldError("batchSize")}
-          hint={t("fieldBatchSizeHint")}
+          hint="Rows per cursor batch"
           value={batchSize}
           onValueChange={edit(setBatchSize)}
         />
         <NumberInput
-          label={t("fieldMaxRows")}
+          label="Max rows per run"
           min={numericMin}
           error={fieldError("maxRowsPerRun")}
-          hint={t("fieldMaxRowsHint")}
+          hint="Caps a single hourly run"
           value={maxRowsPerRun}
           onValueChange={edit(setMaxRowsPerRun)}
         />
@@ -398,18 +396,22 @@ function DestinationForm({
       ) : null}
 
       <Checkbox
-        label={t("fieldIncludeBodies")}
+        label="Export prompts and responses"
         checked={includeBodies}
         onChange={(event) => setIncludeBodies(event.target.checked)}
       />
       {includeBodies || bodyError ? (
         <div className="flex flex-col gap-2 pl-6">
-          <span className="text-xs text-text-muted">{t("fieldIncludeBodiesNotice")}</span>
+          <span className="text-xs text-text-muted">
+            Ships the request and response payloads shown in the Logs detail pane, including the
+            client and provider views of each call. Content is PII-sanitised and secret-redacted the
+            same way the dashboard shows it, and calls made with a no-log API key carry none.
+          </span>
           <NumberInput
-            label={t("fieldMaxBodyBytes")}
+            label="Max payload bytes per field"
             min={numericMin}
             error={bodyError}
-            hint={t("fieldMaxBodyBytesHint")}
+            hint="Longer payloads are truncated, not dropped"
             value={maxBodyBytes}
             onValueChange={edit(setMaxBodyBytes)}
           />
@@ -417,7 +419,7 @@ function DestinationForm({
       ) : null}
 
       <Checkbox
-        label={t("fieldEnabled")}
+        label="Enabled — include in the hourly export"
         checked={enabled}
         onChange={(event) => setEnabled(event.target.checked)}
       />
@@ -430,10 +432,10 @@ function DestinationForm({
 
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose} disabled={saving}>
-          {tc("cancel")}
+          Cancel
         </Button>
         <Button loading={saving} disabled={submitDisabled} onClick={handleSubmit}>
-          {editing ? t("saveChanges") : t("createDestination")}
+          {editing ? "Save changes" : "Create destination"}
         </Button>
       </div>
     </div>
@@ -441,13 +443,12 @@ function DestinationForm({
 }
 
 export function DestinationFormModal({ open, ...formProps }: DestinationFormModalProps) {
-  const t = useTranslations("logExport");
   return (
     <Modal
       isOpen={open}
       onClose={formProps.onClose}
       size="lg"
-      title={formProps.editing ? t("editDialogTitle") : t("addDialogTitle")}
+      title={formProps.editing ? "Edit export destination" : "Add export destination"}
     >
       {open ? <DestinationForm key={formProps.editing?.id ?? "new"} {...formProps} /> : null}
     </Modal>
