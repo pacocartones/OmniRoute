@@ -1,0 +1,1 @@
+- **fix(dashboard):** The restriction and status badges of the API keys list, and its costs link, follow the chosen language instead of staying in English ([#PENDING](https://github.com/cheaper-inference/OmniRoute/pull/PENDING))
