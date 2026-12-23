@@ -32,13 +32,13 @@ async function resolvePassword(opts, prompt, nonInteractive, settings) {
   if (!settings.password && process.env.INITIAL_PASSWORD) return process.env.INITIAL_PASSWORD;
   if (nonInteractive) return "";
 
-  const answer = await prompt.ask(`${t("setup.askPassword")} [y/N]`, "N");
+  const answer = await prompt.ask("Set an admin password now? [y/N]", "N");
   if (!/^y(es)?$/i.test(answer)) return "";
 
-  const password = await prompt.askSecret(t("setup.passwordPrompt"));
-  const confirm = await prompt.askSecret(t("setup.confirmPassword"));
+  const password = await prompt.askSecret("Admin password");
+  const confirm = await prompt.askSecret("Confirm password");
   if (password !== confirm) {
-    throw new Error(t("setup.passwordMismatch"));
+    throw new Error("Passwords do not match.");
   }
   return password;
 }
@@ -51,13 +51,13 @@ async function setupPassword(db, opts, prompt, nonInteractive) {
       updateSettings(db, { requireLogin: false });
     }
     if (!nonInteractive) {
-      printInfo(t("setup.passwordSkipped"));
+      printInfo("Password setup skipped. Dashboard login remains disabled.");
     }
     return false;
   }
 
   if (password.length < 8) {
-    throw new Error(t("setup.passwordTooShort"));
+    throw new Error("Password must be at least 8 characters.");
   }
 
   const hashedPassword = await hashManagementPassword(password);
@@ -65,7 +65,7 @@ async function setupPassword(db, opts, prompt, nonInteractive) {
     password: hashedPassword,
     requireLogin: true,
   });
-  printSuccess(t("setup.passwordSet"));
+  printSuccess("Admin password configured");
   return true;
 }
 
@@ -77,20 +77,18 @@ async function resolveProviderInput(opts, prompt, nonInteractive) {
   const baseUrl = opts.providerBaseUrl;
 
   if (!provider && !nonInteractive) {
-    console.log(t("setup.chooseProvider"));
+    console.log("Choose a provider:");
     console.log(formatProviderChoices());
-    provider = resolveProviderChoice(await prompt.ask(t("setup.provider"), "1"));
+    provider = resolveProviderChoice(await prompt.ask("Provider", "1"));
   }
 
   provider = provider || "openai";
   if (!apiKey && !nonInteractive) {
-    apiKey = await prompt.ask(
-      t("setup.providerApiKey", { name: getProviderDisplayName(provider) })
-    );
+    apiKey = await prompt.ask(`${getProviderDisplayName(provider)} API key`);
   }
 
   if (!apiKey) {
-    throw new Error(t("setup.providerApiKeyRequired"));
+    throw new Error("Provider API key is required. Pass --api-key or OMNIROUTE_API_KEY.");
   }
 
   if (!name) {
@@ -110,16 +108,16 @@ async function setupProvider(db, opts, prompt, nonInteractive) {
   if (!wantsProviderSetup(opts) && nonInteractive) return null;
 
   if (!wantsProviderSetup(opts)) {
-    const answer = await prompt.ask(`${t("setup.askProvider")} [Y/n]`, "Y");
+    const answer = await prompt.ask("Add your first provider now? [Y/n]", "Y");
     if (/^n(o)?$/i.test(answer)) return null;
   }
 
   const input = await resolveProviderInput(opts, prompt, nonInteractive);
   const connection = upsertApiKeyProviderConnection(db, input);
-  printSuccess(t("setup.providerSet", { name: connection.name }));
+  printSuccess(`Provider configured: ${connection.name}`);
 
   if (opts.testProvider) {
-    printInfo(t("setup.testingProvider", { name: connection.provider }));
+    printInfo(`Testing provider connection: ${connection.provider}`);
     const result = await testProviderApiKey({
       provider: input.provider,
       apiKey: input.apiKey,
@@ -129,9 +127,9 @@ async function setupProvider(db, opts, prompt, nonInteractive) {
     updateProviderTestResult(db, connection.id, result);
 
     if (result.valid) {
-      printSuccess(t("setup.testPassed"));
+      printSuccess("Provider test passed");
     } else {
-      printInfo(t("setup.testFailed", { error: result.error || "unknown error" }));
+      printInfo(`Provider test failed: ${result.error || "unknown error"}`);
     }
   }
 
@@ -188,11 +186,6 @@ export function registerSetup(program) {
   registerSetupOpenCode(program.commands.find((c) => c.name() === "setup"));
 }
 
-function loginStatusKey(loginRequired, passwordChanged) {
-  if (!loginRequired) return "setup.loginDisabled";
-  return passwordChanged ? "setup.loginEnabled" : "setup.loginUnchanged";
-}
-
 export async function runSetupCommand(opts = {}) {
   if (opts.list) {
     const listCliTools = await getListCliTools();
@@ -214,9 +207,9 @@ export async function runSetupCommand(opts = {}) {
   const prompt = createPrompt();
 
   try {
-    printHeading(t("setup.title"));
+    printHeading("OmniRoute Setup");
     const { db, dbPath } = await openOmniRouteDb();
-    printInfo(t("setup.database", { path: dbPath }));
+    printInfo(`Database: ${dbPath}`);
 
     const before = getSettings(db);
     const passwordChanged = await setupPassword(db, opts, prompt, nonInteractive);
@@ -227,14 +220,17 @@ export async function runSetupCommand(opts = {}) {
     db.close();
 
     console.log("");
-    printSuccess(t("setup.done"));
+    printSuccess("Setup complete");
     maybePrintStarHint(opts);
-    printInfo(t(loginStatusKey(after.requireLogin === true, passwordChanged)));
+    printInfo(
+      `Login: ${after.requireLogin === true ? "enabled" : "disabled"}${
+        passwordChanged ? " (password updated)" : ""
+      }`
+    );
     if (providerConnection) {
-      const info = `${providerConnection.provider} (${providerConnection.name})`;
-      printInfo(t("setup.providerInfo", { info }));
+      printInfo(`Provider: ${providerConnection.provider} (${providerConnection.name})`);
     } else if (!before.setupComplete) {
-      printInfo(t("setup.providerSkipped"));
+      printInfo("Provider: skipped");
     }
 
     return 0;
