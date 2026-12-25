@@ -1,0 +1,255 @@
+name: r175 cases
+# Fork-only: whole-folder guards, gates and Vitest over the changed heads and all pieces together, each as one commit on the base. Not meant for upstream.
+on:
+  push:
+    branches: [pc/r175-cases]
+permissions:
+  contents: read
+env:
+  OMNIROUTE_SKIP_SYSTEM_TRUST: "1"
+  JWT_SECRET: ci-test-secret-with-sufficient-length-for-validation
+  API_KEY_SECRET: ci-test-api-key-secret-long
+  DISABLE_SQLITE_AUTO_BACKUP: "true"
+  NODE_OPTIONS: --max-old-space-size=8192
+  BASE_SHA: e46bd2c57b82f51453ffe31d9a48d13c32a608d1
+  NEW: d8c291fa247940eb8160f91dd20c645c58b49a1c
+  RED: b779f8a3c2660d1e403a6f3e0095f13039aeaefa
+  REV: 96c7947956d65d014bccf75516615e8084f2d14e
+  OLD: db917e0b94664dca53bab02c262ae002cd102669
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        id: [NEW]
+        kind: [cases]
+    name: ${{ matrix.kind }} ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: e46bd2c57b82f51453ffe31d9a48d13c32a608d1
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          package-manager-cache: false
+          node-version: "24.22.3"
+      - uses: ./.github/actions/prepare-unit-storage
+        with:
+          cache: "true"
+      - name: Helpers
+        run: |
+          cat > "$RUNNER_TEMP/lib.sh" <<'EOF'
+          export GITHUB_BASE_REF=release/v3.8.57 GITHUB_EVENT_NAME=pull_request GITHUB_HEAD_REF=pc/r175
+          git update-ref refs/remotes/origin/release/v3.8.57 "$BASE_SHA"
+          die() { echo "::error::NOT TESTED: $*"; exit 9; }
+          put() { # put <id>: the head as one commit on the base
+            git checkout -q --force --detach "$BASE_SHA"; git clean -fdq -e node_modules -e .artifacts
+            [ "$1" = base ] && return 0
+            git fetch -q origin "${!1}" || die "fetch $1"
+            local want tree; want=$(git diff --name-only "$(git merge-base "$BASE_SHA" "${!1}")" "${!1}" | sort)
+            tree=$(git -c user.name=ci -c user.email=ci@example.invalid merge-tree --write-tree "$BASE_SHA" "${!1}") || die "merge $1"
+            git checkout -q --detach "$(git -c user.name=ci -c user.email=ci@example.invalid commit-tree "$tree" -p "$BASE_SHA" -m "test: $1 on the base")" || die "commit $1"
+            [ "$(git rev-parse HEAD^)" = "$BASE_SHA" ] && [ "$(git rev-parse 'HEAD^{tree}')" = "$tree" ] || die "tree $1"
+            [ -n "$want" ] && [ "$(git diff --name-only HEAD^ HEAD | sort)" = "$want" ] || die "files $1"
+            echo "##### VERIFIED $1 ${!1} on $BASE_SHA tree $tree"; git diff --stat HEAD^ HEAD
+          }
+          unit() { # unit <loader> <concurrency> <files...>
+            local l=$1 c=$2; shift 2; [ $# -gt 0 ] || return 0
+            node scripts/dev/with-env.mjs DISABLE_SQLITE_AUTO_BACKUP=true node --max-old-space-size=8192 --import "$l" --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts --test --test-force-exit --test-reporter=spec --test-concurrency="$c" "$@"
+          }
+          units() { # splits a list file by loader, as package.json test:unit does
+            local rc=0; mapfile -t d < <(grep '^tests/unit/dashboard/' "$1"); mapfile -t s < <(grep '^tests/unit/serial/' "$1")
+            mapfile -t m < <(grep -vE '^tests/unit/(dashboard|serial)/' "$1")
+            unit tsx/esm 4 "${m[@]}" || rc=1; unit tsx 4 "${d[@]}" || rc=1; unit tsx/esm 1 "${s[@]}" || rc=1; return $rc
+          }
+          EOF
+      - name: Tests that read folders, guards, ratchets, catalogs and the changed files
+        if: startsWith(matrix.kind, 'guards')
+        env:
+          OMNIROUTE_GATE_MODE: pr
+          ID: ${{ matrix.id }}
+          KIND: ${{ matrix.kind }}
+        run: |
+          set +e; . "$RUNNER_TEMP/lib.sh"; put $ID
+          dirs='api|auth|authz|build|chatcore|cli|cli-helper|combo|compression|correctness|cors|db|db-adapters|docs|gamification|guardrails|lib|mcp|memory|runtime|security|services|settings|shared|translator|ui|usage|dashboard|serial'
+          git ls-files 'tests/unit/*' | grep -E "^tests/unit/([^/]+[.]test[.]ts|($dirs)/.*[.]test[.]ts|.*[.]test[.]mjs)$" > all.lst
+          names=$(git diff --name-only HEAD^ HEAD | sed -E 's#.*/##; s#[.]test[.]tsx?$##; s#[.](tsx?|mjs|json)$##' | grep -vE '^(Keys|route|en|page|setup|update|omniroute|providers|completion|i18n)$' | paste -sd'|')
+          { xargs -d '\n' grep -lE "readdirSync|readdir[(]|globSync|fast-glob|ls-files|opendirSync|walkDir|walkFiles|listFiles|collectFiles|messages/|locales/|middleware/hooks|api/webhooks|bin/omniroute[.]mjs|cliCwdEnvHarness|registered-keys|registeredKeys|commands/keys|cli/tui|$names" < all.lst
+            grep -iE -- 'guard|ratchet|/i18n-|namespac|hard-session-lease|error-public-bound|pack-artifact|doc-pinned|mutation|cli-i18n|cli-tools-i18n|locale-parity|feature-flags-count|route-body-validation|management-capability|openapi-cov|source-scanner|settings-i18n|no-js-extension' all.lst
+            git diff --name-only HEAD^ HEAD | grep -Fxf all.lst; } | sort -u > sel.lst
+          awk -v k="${KIND#guards-}" 'NR%4==k%4' sel.lst > mine.lst
+          echo "##### selected $(wc -l < sel.lst) of $(wc -l < all.lst) files, this shard $(wc -l < mine.lst)"
+          units mine.lst > out.txt 2>&1; rc=$?
+          grep -aE '^ℹ (tests|pass|fail|skipped|duration_ms)' out.txt
+          echo "##### $ID $KIND exit $rc"
+          grep -E 'provider-route-follow-ups-guard|source-scanner-guards|pack-artifact-entrypoint|hard-session-lease|cli-i18n-catalog|cli-tools-i18n|cli-tui|cli-keys|registered-keys' mine.lst
+          [ $rc = 0 ] && exit 0
+          grep -A100000 'failing tests:' out.txt | head -250
+          grep -oE 'tests/unit/[A-Za-z0-9_./-]+[.]test[.](ts|mjs)' <(grep -E '^test at |^✖ tests/' out.txt) | sort -u > bad.lst
+          echo "##### failing files:"; cat bad.lst; [ -s bad.lst ] || exit 1
+          cp bad.lst "$RUNNER_TEMP/bad.lst"
+          units bad.lst > again.txt 2>&1; again=$?; echo "##### $ID again exit $again"; grep -aE '^ℹ (pass|fail)|^✖' again.txt | sort -u | head -30
+          put base; units "$RUNNER_TEMP/bad.lst" > onbase.txt 2>&1; b=$?; echo "##### base exit $b"; grep -aE '^ℹ (pass|fail)|^✖' onbase.txt | sort -u | head -30
+          exit 1
+
+      - name: Gates of ci.yml and quality.yml that judge a change like these
+        if: matrix.kind == 'gates'
+        env:
+          OMNIROUTE_GATE_MODE: pr
+          ID: ${{ matrix.id }}
+        run: |
+          set +e; . "$RUNNER_TEMP/lib.sh"; put $ID
+          mapfile -t files < <(git diff --name-only HEAD^ HEAD); mapfile -t code < <(printf '%s\n' "${files[@]}" | grep -E '[.](tsx?|mjs)$')
+          L="$RUNNER_TEMP/g"; mkdir -p "$L"
+          gate() { local n; n=$(echo "$*" | tr -c 'A-Za-z0-9\n' '_' | cut -c1-90); "$@" > "$L/$n.log" 2>&1; echo "$? $*" | cut -c1-170 > "$L/$n.rc"; }
+          { for g in typecheck:core check:dashboard-typecheck check:build-typecheck check:open-sse-typecheck; do gate npm run $g; done; } &
+          { for g in complexity-ratchets dead-code ts7-diagnostics-ratchet boundary:ratchet; do gate npm run check:$g -- --base-ref "$BASE_SHA"; done; gate npm run check:cycles:ratchet; gate npm run check:duplication; gate npm run check:type-coverage; } &
+          { gate npx --no-install prettier --check "${files[@]}"
+            gate npx --no-install eslint --suppressions-location config/quality/eslint-suppressions.json --pass-on-unpruned-suppressions --max-warnings 0 --no-warn-ignored "${code[@]}"
+            for g in route-validation:t06 any-budget:t11 error-helper fetch-targets file-size db-rules known-symbols route-guard-membership test-discovery test-tla-order test-runner-api tracked-artifacts test-masking vitest-exclusions agent-skills-sync generated-artifacts feature-flags-index mutation-test-coverage build-scope pack-policy provider-consistency docs-all cli-i18n openapi-coverage openapi-routes openapi-security-tiers api-docs-refs pr-derived-paths pr-test-policy ui-icu rtl-ratchet ui-kit-snapshot changelog-integrity; do gate npm run check:$g; done
+            gate npm run check:type-scale-ratchet -- --ratchet
+            gate node scripts/i18n/check-ui-keys-coverage.mjs --threshold=65
+            for s in translation-ratio ui-value-drift new-key-coverage key-completeness; do gate node scripts/i18n/check-$s.mjs; done
+            gate node scripts/i18n/check-key-completeness.mjs --catalog=cli
+            for z in zh-CN zh-TW; do gate node scripts/i18n/check-glossary-consistency.mjs --locale=$z; done; } &
+          wait
+          sort "$L"/*.rc; echo "##### $ID gates run $(ls "$L"/*.rc | wc -l), failed $(grep -Lc '^0 ' "$L"/*.rc | wc -l)"
+          bad=$(grep -L '^0 ' "$L"/*.rc); [ -z "$bad" ] && exit 0
+          for r in $bad; do echo "--- $(cat $r)"; tail -30 "${r%.rc}.log"; done
+          put base; for r in $bad; do c=$(sed 's/^[0-9]* //' $r); case "$c" in *prettier*|*eslint*) ;; *) $c > b.txt 2>&1; echo "##### on base exit $?: $c";; esac; done
+          exit 1
+
+      - name: Each piece alone, own tests red on the bare base and green ten times, leak probe
+        if: matrix.kind == 'own'
+        env:
+          OMNIROUTE_GATE_MODE: pr
+          IDS: ${{ matrix.id }}
+        run: |
+          set +e; . "$RUNNER_TEMP/lib.sh"; bad=0
+          own() { # own <node files> -- <vitest files>: runs both kinds, prints the counts, returns non-zero if one fails
+            local rc=0
+            if [ ${#ts[@]} -gt 0 ]; then unit tsx/esm 1 "${ts[@]}" > n.txt 2>&1 || rc=1; echo "      node: $(grep -aE '^ℹ (tests|pass|fail)' n.txt | tr '\n' ' ')"; fi
+            if [ ${#tsx[@]} -gt 0 ]; then npx --no-install vitest run --config vitest.config.ts "${tsx[@]}" > v.txt 2>&1 || rc=1; sed -i 's/\x1b\[[0-9;]*m//g' v.txt; echo "      vitest: $(grep -aE '^ *(Test Files|Tests) ' v.txt | tr -s ' ' | tr '\n' ' ')"; fi
+            return $rc; }
+          probe() { printf '%s\n' 'import test from "node:test";' 'import assert from "node:assert/strict";' 'test("no global of another file is left", () => {' '  assert.equal((globalThis.fetch as unknown as { mock?: unknown }).mock, undefined);' '});' > tests/unit/zz-or15-probe.test.ts; }
+          for id in $IDS; do
+            put $id; mapfile -t ts < <(git diff --name-only HEAD^ HEAD | grep -E '^tests/.*[.]test[.]ts$'); mapfile -t tsx < <(git diff --name-only HEAD^ HEAD | grep -E '^tests/.*[.]test[.]tsx$')
+            [ $((${#ts[@]}+${#tsx[@]})) -gt 0 ] || die "no tests $id"; echo "##### $id files: ${ts[*]} ${tsx[*]}"
+            put base; git checkout -q "${!id}" -- "${ts[@]}" "${tsx[@]}" || die "tests $id"; rm -f n.txt v.txt
+            own; r=$?; echo "##### $id red exit $r (want 1)"; [ $r != 0 ] || bad=1
+            [ -f n.txt ] && grep -aA100000 'failing tests:' n.txt | head -120; [ -f v.txt ] && grep -aE -A14 '^ *(FAIL|×) ' v.txt | cut -c1-600 | head -160
+            put $id
+            for i in 1 2 3 4 5 6 7 8 9 10; do own; r=$?; echo "##### $id green $i exit $r (want 0)"; [ $r = 0 ] || { bad=1; tail -60 n.txt v.txt; }; done
+            if [ ${#ts[@]} -gt 0 ]; then probe
+              node scripts/dev/with-env.mjs DISABLE_SQLITE_AUTO_BACKUP=true node --import tsx/esm --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts --test --test-force-exit --test-reporter=spec --test-isolation=none "$PWD/${ts[0]}" "$PWD/tests/unit/zz-or15-probe.test.ts" > p.txt 2>&1; r=$?
+              echo "##### $id one process and probe exit $r $(grep -aE '^ℹ (tests|pass|fail)' p.txt | tr '\n' ' ')"; [ $r = 0 ] || { bad=1; tail -40 p.txt; }; fi
+          done; exit $bad
+      - name: Revert ten times, mutants, neighbours
+        if: matrix.kind == 'mutants'
+        env:
+          OMNIROUTE_GATE_MODE: pr
+        run: |
+          set +e; . "$RUNNER_TEMP/lib.sh"; bad=0; T=tests/unit/cli-tui-keys.test.ts; K=bin/cli/tui/tabs/Keys.jsx
+          put REV; git diff --stat "$BASE_SHA" HEAD; echo "##### rev tree equals red tree: $([ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$RED^{tree}" 2>/dev/null || (git fetch -q origin $RED; git rev-parse "$RED^{tree}"))" ] && echo yes || echo NO)"
+          for i in 1 2 3 4 5 6 7 8 9 10; do unit tsx/esm 1 $T > o.txt 2>&1; r=$?; echo "##### revert $i exit $r (want 1) $(grep -aE '^ℹ (pass|fail)' o.txt | tr '\n' ' ')"; [ $r != 0 ] || bad=1; done
+          grep -aA40 'failing tests:' o.txt
+          put NEW
+          m() { git checkout -q -- $K; sed -i "$2" $K; if git diff --quiet -- $K; then echo "##### mutant $1 CHANGED NOTHING"; bad=1; return; fi
+            unit tsx/esm 1 $T > o.txt 2>&1; r=$?; echo "##### mutant $1 exit $r (want 1)"; [ $r != 0 ] || bad=1; grep -aE '^ +[+-] +.(live|revoked|[0-9a-f]{8})' o.txt | sort -u | head -4; }
+          m always-active 's/active: k.isActive/active: true/'
+          m old-active 's/active: k.isActive/active: k.active !== false/'
+          m swapped-mark 's/v ? "✓" : "✗"/v ? "✗" : "✓"/'
+          m hash-for-prefix 's/k.keyPrefix/k.key/'
+          m id-for-name 's/label: k.name/label: k.id/'
+          m no-id '/^ *id: k.id,$/d'
+          m id-width-35 's/width: 36/width: 35/'
+          m label-width-18 's/width: 16 /width: 18 /'
+          m key-width-14 's/width: 15 /width: 14 /'
+          git checkout -q -- $K
+          INITIAL_PASSWORD=pw-for-this-test unit tsx/esm 1 $T > o.txt 2>&1; r=$?; echo "##### with a login password set: exit $r (want 0)"; [ $r = 0 ] || { bad=1; tail -30 o.txt; }
+          OMNIROUTE_API_KEY=x unit tsx/esm 1 $T tests/unit/cli-tui.test.ts tests/unit/cli-tui-providers.test.ts tests/unit/cli-tui-combos-targets.test.ts tests/unit/cli-keys-command.test.ts tests/unit/db-registered-keys.test.ts tests/unit/registered-keys-scope.test.ts > o.txt 2>&1; r=$?; echo "##### neighbours exit $r $(grep -aE '^ℹ (tests|pass|fail)' o.txt | tr '\n' ' ')"; [ $r = 0 ] || { bad=1; tail -30 o.txt; }
+          node scripts/dev/with-env.mjs DISABLE_SQLITE_AUTO_BACKUP=true node --import tsx/esm --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts --test --test-force-exit --test-reporter=spec --test-isolation=none "$PWD/$T" "$PWD/tests/unit/cli-tui-providers.test.ts" "$PWD/tests/unit/cli-tui-combos-targets.test.ts" > o.txt 2>&1; echo "##### the three tab tests in one process exit $? $(grep -aE '^ℹ (tests|pass|fail)' o.txt | tr '\n' ' ')"
+          exit $bad
+      - name: The real command in a pseudo-terminal, both sides
+        if: matrix.kind == 'cases'
+        env:
+          OMNIROUTE_GATE_MODE: pr
+        run: |
+          set +e; . "$RUNNER_TEMP/lib.sh"; python3 -m pip install -q --user pyte 2>&1 | tail -1; cd "$GITHUB_WORKSPACE"
+          cat > "$RUNNER_TEMP/s.ts" <<'EOP'
+          // Proof only: the real route handlers behind a small HTTP server, with a fixed set of keys.
+          import fs from "node:fs";
+          import http from "node:http";
+          import os from "node:os";
+          import path from "node:path";
+          process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "or8-"));
+          delete process.env.INITIAL_PASSWORD;
+          const list = await import("../../src/app/api/v1/registered-keys/route.ts");
+          const revoke = await import("../../src/app/api/v1/registered-keys/[id]/revoke/route.ts");
+          const db = await import("../../src/lib/db/registeredKeys.ts");
+          const issue = (name: string, expiresAt?: string) => db.issueRegisteredKey({ name, expiresAt }) as { id: string; rawKey: string };
+          if (process.env.KEYS !== "none") {
+            issue("live");
+            db.revokeRegisteredKey(issue("revoked").id);
+            issue("past-expiry", "2020-01-01T00:00:00Z");
+            issue("sixteen-letters.");
+            issue("a name of twenty-six chars");
+            issue("n".repeat(120));
+            issue("clé 日本 🔑");
+          }
+          const refuse = Number(process.env.REFUSE ?? 0);
+          http.createServer(async (req, res) => {
+            const url = new URL(req.url ?? "/", "http://127.0.0.1");
+            const id = /^\/api\/v1\/registered-keys\/([^/]+)\/revoke$/.exec(url.pathname)?.[1];
+            const request = new Request(url, { method: req.method });
+            let out = Response.json({ ok: true });
+            if (refuse && url.pathname.includes("registered")) out = Response.json({ error: "no" }, { status: refuse });
+            else if (id) out = await revoke.POST(request, { params: Promise.resolve({ id }) } as never);
+            else if (url.pathname === "/api/v1/registered-keys") out = await list.GET(request);
+            res.writeHead(out.status, { "content-type": "application/json" });
+            res.end(await out.text());
+          }).listen(20199, "127.0.0.1", () => console.log("READY"));
+          EOP
+          cat > "$RUNNER_TEMP/pseudo80.py" <<'EOP'
+          # Proof only: omniroute dashboard --tui in a pseudo-terminal of N columns, Keys tab, final screen.
+          import fcntl, os, pty, select, struct, sys, termios, time
+          import pyte
+          cols = int(sys.argv[1]); rows = 60
+          pid, fd = pty.fork()
+          if pid == 0:
+              os.environ["TERM"] = "xterm-256color"; os.environ.pop("CI", None); os.environ.pop("GITHUB_ACTIONS", None)
+              time.sleep(0.5)
+              os.execvp("node", ["node", "bin/omniroute.mjs", "dashboard", "--tui", "--port", "20199"])
+          fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+          screen = pyte.Screen(cols, rows); stream = pyte.ByteStream(screen)
+          def drain(t, until=None):
+              end = time.time() + t
+              while time.time() < end:
+                  if select.select([fd], [], [], 0.1)[0]:
+                      try: stream.feed(os.read(fd, 65536))
+                      except OSError: return
+                  if until and any(u in "\n".join(screen.display) for u in until): return
+          drain(40, ["quit"]); os.write(fd, b"4"); drain(10, ["✓", "✗", "No data"]); drain(1)
+          print("\n".join(l.rstrip() for l in screen.display if l.strip()))
+          os.write(fd, b"q"); drain(2)
+          EOP
+
+          export HOME="$RUNNER_TEMP/home"; mkdir -p "$HOME"; export PYTHONPATH=$(ls -d /home/runner/.local/lib/python3*/site-packages | head -1)
+          serve() { cp "$RUNNER_TEMP/s.ts" tests/unit/zz-server.ts; env "$@" node --import tsx/esm --import ./open-sse/utils/setupPolyfill.ts tests/unit/zz-server.ts > "$RUNNER_TEMP/srv.txt" 2>&1 & SP=$!
+            for i in $(seq 60); do grep -q READY "$RUNNER_TEMP/srv.txt" && return 0; sleep 0.5; done; echo "server did not start"; cat "$RUNNER_TEMP/srv.txt"; }
+          stop() { kill $SP; wait $SP 2>/dev/null; }
+          for v in base NEW; do put $v; export OMNIROUTE_BASE_URL=http://127.0.0.1:20199 PORT=20199
+            serve A=1; for c in 80 100 60; do echo "##### $v columns $c"; timeout 90 python3 "$RUNNER_TEMP/pseudo80.py" $c; done
+            if [ $v = NEW ]; then
+              id=$(timeout 90 python3 "$RUNNER_TEMP/pseudo80.py" 80 | grep -E ' live ' | grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}'); echo "##### id read from the 80-column screen: $id"
+              echo "##### keys expiration list"; timeout 60 node bin/omniroute.mjs keys expiration list; echo "exit $?"
+              echo "##### keys revoke <that id>"; timeout 60 node bin/omniroute.mjs keys revoke "$id" --yes; echo "exit $?"
+              echo "##### NEW after the revoke"; timeout 90 python3 "$RUNNER_TEMP/pseudo80.py" 80
+            fi; stop
+            serve KEYS=none; echo "##### $v no keys"; timeout 90 python3 "$RUNNER_TEMP/pseudo80.py" 80; stop
+            for r in 401 500; do serve REFUSE=$r; echo "##### $v refused $r"; timeout 90 python3 "$RUNNER_TEMP/pseudo80.py" 80; stop; done
+          done; exit 0
