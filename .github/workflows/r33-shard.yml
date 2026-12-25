@@ -1,0 +1,145 @@
+name: r33 unit shard
+# Fork-only: the unit shards of upstream's ci.yml that hold the changed tests of each head, coverage steps included.
+# The commands are read from ci.yml and package.json of the tested tree, so they follow upstream. Not meant for upstream.
+on:
+  push:
+    branches: [pc/r33-ID4-shard]
+permissions:
+  contents: read
+env:
+  BASE_REF: release/v3.8.57
+  BASE_SHA: e46bd2c57b82f51453ffe31d9a48d13c32a608d1 # also in the two checkout steps
+  # one "<id> <40-hex sha>" per line
+  HEADS: |
+    ID4 1fd31250838bad4ecfdb28ac70837c0be2673886
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      node: ${{ steps.plan.outputs.node }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: e46bd2c57b82f51453ffe31d9a48d13c32a608d1
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          package-manager-cache: false
+          node-version: "24"
+      - name: Which shards hold the changed tests
+        id: plan
+        run: |
+          cat > "$RUNNER_TEMP/plan.mjs" <<'EOF'
+          import { execFileSync } from "node:child_process";
+          import { appendFileSync } from "node:fs";
+          import { posix } from "node:path";
+          const git = (...a) => execFileSync("git", a, { encoding: "utf8", maxBuffer: 1 << 28 });
+          const base = process.env.BASE_SHA;
+          const include = [];
+          for (const line of process.env.HEADS.trim().split("\n")) {
+            const [id, sha] = line.trim().split(/\s+/);
+            git("fetch", "-q", "origin", sha);
+            const tree = git("merge-tree", "--write-tree", base, sha).trim(); // a conflict exits 1 and stops here
+            const all = git("ls-tree", "-r", "--name-only", tree).split("\n");
+            const own = git("diff", "--name-only", "--diff-filter=d", base, tree).split("\n").filter((f) => /^tests\/.*\.test\.(ts|tsx|mjs)$/.test(f));
+            const total = Number(/name: Unit Tests \(.*\/(\d+)\)/.exec(git("show", `${tree}:.github/workflows/ci.yml`))[1]);
+            const script = JSON.parse(git("show", `${tree}:package.json`)).scripts["test:unit:ci:shard"];
+            const shards = new Map();
+            for (const command of script.split(" && ")) {
+              const globs = command.split("--test-shard=$TEST_SHARD ")[1].split(" ").map((g) => g.replaceAll('"', ""));
+              // node --test sorts the files and gives file i to shard (i % total) + 1
+              all.filter((f) => globs.some((g) => posix.matchesGlob(f, g))).sort().forEach((f, i) => {
+                if (own.includes(f)) shards.set((i % total) + 1, [...(shards.get((i % total) + 1) ?? []), f]);
+              });
+            }
+            const held = [...shards.values()].flat();
+            for (const [shard, files] of shards) include.push({ id, sha, shard, files: files.join(" ") });
+            console.log(`##### ${id} ${sha} shards of ${total}: ${JSON.stringify([...shards])}; in no unit shard: ${own.filter((f) => !held.includes(f)).join(" ") || "none"}`);
+          }
+          if (!include.length) throw new Error("no head has a test in a unit shard");
+          const node = /CI_V8_NODE_VERSION: "([\d.]+)"/.exec(git("show", `${base}:.github/workflows/ci.yml`))[1];
+          appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\nnode=${node}\n`);
+          EOF
+          node "$RUNNER_TEMP/plan.mjs"
+  unit:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.id }} shard ${{ matrix.shard }}
+    steps:
+      - run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: e46bd2c57b82f51453ffe31d9a48d13c32a608d1
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          package-manager-cache: false
+          node-version: ${{ needs.plan.outputs.node }}
+      - uses: ./.github/actions/prepare-unit-storage
+        with:
+          cache: "true"
+      - name: Upstream's unit steps, coverage included
+        env:
+          ID: ${{ matrix.id }}
+          SHA: ${{ matrix.sha }}
+          SHARD: ${{ matrix.shard }}
+          FILES: ${{ matrix.files }}
+        run: |
+          set +e
+          die() { echo "::error::NOT TESTED: $*"; exit 9; }
+          # The head as one commit on the base: the coverage steps check the tree of GITHUB_SHA.
+          git fetch -q origin "$SHA" || die "fetch $ID"
+          tree=$(git -c user.name=ci -c user.email=ci@example.invalid merge-tree --write-tree "$BASE_SHA" "$SHA") || die "merge $ID"
+          git checkout -q --detach "$(git -c user.name=ci -c user.email=ci@example.invalid commit-tree "$tree" -p "$BASE_SHA" -m "test: $ID on the base")" || die "commit $ID"
+          [ "$(git rev-parse 'HEAD^{tree}')" = "$tree" ] || die "tree $ID"
+          echo "##### VERIFIED $ID $SHA on $BASE_SHA tree $tree"; git diff --stat HEAD^ HEAD
+          export GITHUB_EVENT_NAME=pull_request GITHUB_BASE_REF="$BASE_REF" GITHUB_HEAD_REF=pc/r33 GITHUB_SHA="$(git rev-parse HEAD)"
+          cat > "$RUNNER_TEMP/steps.mjs" <<'EOF'
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { createRequire } from "node:module";
+          const env = process.env;
+          const ci = createRequire(`${process.cwd()}/`)("yaml").parse(readFileSync(".github/workflows/ci.yml", "utf8"));
+          const known = { "matrix.shard": env.SHARD, "runner.temp": env.RUNNER_TEMP, "github.run_id": env.GITHUB_RUN_ID, "github.run_attempt": env.GITHUB_RUN_ATTEMPT };
+          const fill = (text) => String(text).replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, e) => {
+            if (e in known) return known[e];
+            if (e.includes("startsWith(github.ref, 'refs/heads/omni-queue/')")) return "0"; // OMNI_TEST_RETRY: off on a pull request
+            throw new Error(`unknown expression in ci.yml: ${e}`);
+          });
+          const job = ci.jobs["test-unit"];
+          const from = job.steps.findIndex((s) => s.uses === "./.github/actions/prepare-unit-storage");
+          if (from < 0) throw new Error("test-unit has no prepare-unit-storage step");
+          let n = 0;
+          for (const step of job.steps.slice(from + 1)) {
+            if (!step.run) { console.log(`left out: ${step.name}`); continue; }
+            if (step.if) throw new Error(`condition on ${step.name}`);
+            const run = fill(step.run);
+            if (++n === 1 && !run.includes("npm run test:unit:ci:shard")) throw new Error("the first step no longer runs the shard");
+            const vars = Object.entries({ ...ci.env, ...job.env, ...step.env }).map(([k, v]) => `export ${k}='${fill(v).replaceAll("'", `'\\''`)}'\n`).join("");
+            writeFileSync(`${env.RUNNER_TEMP}/step-${n}.sh`, vars + run);
+            console.log(`step ${n}: ${step.name}`);
+          }
+          if (n < 3) throw new Error(`only ${n} steps: ci.yml changed`);
+          EOF
+          node "$RUNNER_TEMP/steps.mjs" || die "read the steps of ci.yml"
+          for s in "$RUNNER_TEMP"/step-*.sh; do
+            n=$(basename "$s" .sh); bash -e "$s" > "$RUNNER_TEMP/$n.txt" 2>&1; rc=$?
+            echo "##### $ID shard $SHARD $n exit $rc"
+            if [ "$n" = step-1 ]; then grep -aE '^ℹ (tests|pass|fail|skipped|duration_ms)' "$RUNNER_TEMP/$n.txt"; else cut -c1-600 "$RUNNER_TEMP/$n.txt" | tail -5; fi
+            if [ $rc != 0 ]; then
+              grep -aA100000 'failing tests:' "$RUNNER_TEMP/$n.txt" | head -150
+              grep -aE 'V8_EVIDENCE|coverage-evidence' "$RUNNER_TEMP/$n.txt" | cut -c1-4000
+              exit 1
+            fi
+            if [ "$n" = step-1 ]; then
+              for f in $FILES; do [ -n "$(grep -rlF "$f" coverage-shard | head -1)" ] || die "$f did not run in this shard"; echo "##### ran $f"; done
+            fi
+          done
