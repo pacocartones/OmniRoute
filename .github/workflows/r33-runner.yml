@@ -1,0 +1,116 @@
+name: r33 runner
+# Fork-only: guards, gates, repeats and attempts to break two small CLI changes. Not meant for upstream.
+on:
+  push:
+    branches: [pc/r33-ID4-runner]
+permissions:
+  contents: read
+env:
+  OMNIROUTE_SKIP_SYSTEM_TRUST: "1"
+  JWT_SECRET: ci-test-secret-with-sufficient-length-for-validation
+  API_KEY_SECRET: ci-test-api-key-secret-long
+  DISABLE_SQLITE_AUTO_BACKUP: "true"
+  NODE_OPTIONS: --max-old-space-size=8192
+  BASE_SHA: e46bd2c57b82f51453ffe31d9a48d13c32a608d1
+  ID: 1fd31250838bad4ecfdb28ac70837c0be2673886
+  ID_RED: 9f8819c01a1b2e83cfda7eca67f712140c6efe60
+  ID_BLIND: 771e17654de7ec338ff04c516044cf352f329e20
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        id: [ID]
+        kind: [guards-0, guards-1, guards-2, guards-3, gates, ten]
+    name: ${{ matrix.kind }} ${{ matrix.id }}
+    env:
+      PIECE: ${{ matrix.id }}
+      KIND: ${{ matrix.kind }}
+      OMNIROUTE_GATE_MODE: pr
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: e46bd2c57b82f51453ffe31d9a48d13c32a608d1
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          package-manager-cache: false
+          node-version: "24.22.3"
+      - uses: ./.github/actions/prepare-unit-storage
+        with:
+          cache: "true"
+      - name: Helpers
+        run: |
+          cat > "$RUNNER_TEMP/lib.sh" <<'EOF'
+          export GITHUB_BASE_REF=release/v3.8.57 GITHUB_EVENT_NAME=pull_request GITHUB_HEAD_REF=pc/r33
+          git update-ref refs/remotes/origin/release/v3.8.57 "$BASE_SHA"
+          die() { echo "::error::NOT TESTED: $*"; exit 9; }
+          clean() { git clean -fdq -e node_modules -e .artifacts; }
+          at() { # at <var>: the commit itself
+            git fetch -q origin "${!1}" || die "fetch $1"; git checkout -q --force --detach "${!1}" || die "checkout $1"; clean
+            [ "$(git rev-parse HEAD)" = "${!1}" ] || die "$1"; echo "##### AT $1 $(git rev-parse HEAD)"; }
+          put() { # put <var>: the head as one commit on the base
+            git checkout -q --force --detach "$BASE_SHA"; clean; [ "$1" = base ] && return 0
+            git fetch -q origin "${!1}" || die "fetch $1"
+            local want tree; want=$(git diff --name-only "$(git merge-base "$BASE_SHA" "${!1}")" "${!1}" | sort)
+            tree=$(git merge-tree --write-tree "$BASE_SHA" "${!1}") || die "merge $1"
+            git checkout -q --detach "$(git -c user.name=ci -c user.email=ci@example.invalid commit-tree "$tree" -p "$BASE_SHA" -m "fix: $1 on the base")" || die "commit $1"
+            [ "$(git rev-parse HEAD^)" = "$BASE_SHA" ] && [ "$(git rev-parse 'HEAD^{tree}')" = "$tree" ] || die "tree $1"
+            [ -n "$want" ] && [ "$(git diff --name-only HEAD^ HEAD | sort)" = "$want" ] || die "files $1"
+            echo "##### VERIFIED $1 ${!1} on $BASE_SHA tree $tree"; git diff --stat HEAD^ HEAD; }
+          unit() { local l=$1 c=$2; shift 2; [ $# -gt 0 ] || return 0
+            node scripts/dev/with-env.mjs DISABLE_SQLITE_AUTO_BACKUP=true node --max-old-space-size=8192 --import "$l" --import ./open-sse/utils/setupPolyfill.ts --import ./tests/_setup/isolateDataDir.ts --test --test-force-exit --test-reporter=spec --test-concurrency="$c" "$@"; }
+          units() { local rc=0; mapfile -t d < <(grep '^tests/unit/dashboard/' "$1"); mapfile -t s < <(grep '^tests/unit/serial/' "$1")
+            mapfile -t m < <(grep -vE '^tests/unit/(dashboard|serial)/' "$1")
+            unit tsx/esm 4 "${m[@]}" || rc=1; unit tsx 4 "${d[@]}" || rc=1; unit tsx/esm 1 "${s[@]}" || rc=1; return $rc; }
+          EOF
+      - name: Guards
+        if: startsWith(matrix.kind, 'guards')
+        run: |
+          set +e; . "$RUNNER_TEMP/lib.sh"; put $PIECE
+          dirs='api|auth|authz|build|chatcore|cli|cli-helper|combo|compression|correctness|cors|db|db-adapters|docs|gamification|guardrails|lib|mcp|memory|runtime|security|services|settings|shared|translator|ui|usage|dashboard|serial'
+          git ls-files 'tests/unit/*' | grep -E "^tests/unit/([^/]+[.]test[.]ts|($dirs)/.*[.]test[.]ts|.*[.]test[.]mjs)$" > all.lst
+          named='provider-route-follow-ups-guard|source-scanner-guards|locale-parity-mode|feature-flags-count-derived|pack-artifact-entrypoint-closures|hard-session-lease-bypass-inventory|cli-i18n-catalog|cli-tools-i18n|nightly-derived-refresh'
+          { xargs -d '\n' grep -lE "readdirSync|readdir[(]|globSync|fast-glob|ls-files|opendirSync|walkDir|walkFiles|listFiles|collectFiles|messages/|locales/|commands/completion|commands/providers|provider-store|runProvidersRotate" < all.lst
+            grep -iE -- "guard|ratchet|/i18n-|namespac|error-public-bound|pack-artifact|doc-pinned|mutation|$named" all.lst
+            git diff --name-only HEAD^ HEAD | grep -Fxf all.lst; } | sort -u > sel.lst
+          awk -v k="${KIND#guards-}" 'NR%4==k%4' sel.lst > mine.lst; rm all.lst
+          echo "##### selected $(wc -l < sel.lst) files, this shard $(wc -l < mine.lst)"; echo "##### named here:"; grep -E "$named" mine.lst
+          mv sel.lst mine.lst "$RUNNER_TEMP/"; units "$RUNNER_TEMP/mine.lst" > "$RUNNER_TEMP/out.txt" 2>&1; rc=$?
+          grep -E '^ℹ (tests|pass|fail|skipped)' "$RUNNER_TEMP/out.txt"; echo "##### $PIECE $KIND exit $rc"; [ $rc = 0 ] && exit 0
+          grep -A100000 'failing tests:' "$RUNNER_TEMP/out.txt" | head -200
+          grep -E '^test at |^✖ tests/' "$RUNNER_TEMP/out.txt" | grep -oE 'tests/unit/[A-Za-z0-9_./-]+[.]test[.](ts|mjs)' | sort -u > "$RUNNER_TEMP/bad.lst"
+          echo "##### failing files:"; cat "$RUNNER_TEMP/bad.lst"; [ -s "$RUNNER_TEMP/bad.lst" ] || exit 1
+          for w in again base; do [ $w = base ] && put base; units "$RUNNER_TEMP/bad.lst" > "$RUNNER_TEMP/w.txt" 2>&1; echo "##### $w exit $?"; grep -E '^ℹ (pass|fail)|^✖' "$RUNNER_TEMP/w.txt" | sort -u | head -30; done
+          exit 1
+      - name: Gates
+        if: matrix.kind == 'gates'
+        run: |
+          set +e; . "$RUNNER_TEMP/lib.sh"; put $PIECE
+          mapfile -t files < <(git diff --name-only HEAD^ HEAD); mapfile -t code < <(printf '%s\n' "${files[@]}" | grep -E '[.](tsx?|mjs)$')
+          L="$RUNNER_TEMP/g"; mkdir -p "$L"
+          gate() { local n; n=$(echo "$*" | tr -c 'A-Za-z0-9\n' '_' | cut -c1-90); "$@" > "$L/$n.log" 2>&1; echo "$? $*" | cut -c1-170 > "$L/$n.rc"; }
+          { for g in typecheck:core check:build-typecheck check:open-sse-typecheck; do gate npm run $g; done; } &
+          { for g in complexity-ratchets dead-code ts7-diagnostics-ratchet boundary:ratchet; do gate npm run check:$g -- --base-ref "$BASE_SHA"; done; gate npm run check:cycles:ratchet; gate npm run check:duplication; } &
+          { gate npx --no-install prettier --check "${files[@]}"
+            gate npx --no-install eslint --suppressions-location config/quality/eslint-suppressions.json --pass-on-unpruned-suppressions --max-warnings 0 --no-warn-ignored "${code[@]}"
+            for g in any-budget:t11 fetch-targets file-size known-symbols test-discovery test-tla-order test-runner-api tracked-artifacts test-masking vitest-exclusions agent-skills-sync generated-artifacts mutation-test-coverage build-scope pack-policy docs-all cli-i18n pr-derived-paths pr-test-policy changelog-integrity; do gate npm run check:$g; done
+            gate node scripts/check/check-cli-i18n.mjs --mode=pr
+            gate node scripts/i18n/check-key-completeness.mjs --catalog=cli; } &
+          wait
+          sort "$L"/*.rc; bad=$(grep -L '^0 ' "$L"/*.rc); echo "##### $PIECE gates run $(ls "$L"/*.rc | wc -l), failed $(echo $bad | wc -w)"; [ -z "$bad" ] && exit 0
+          for r in $bad; do echo "--- $(cat $r)"; tail -30 "${r%.rc}.log"; done
+          put base; for r in $bad; do c=$(sed 's/^[0-9]* //' $r); case "$c" in *prettier*|*eslint*) ;; *) $c > "$RUNNER_TEMP/b.txt" 2>&1; echo "##### on base exit $?: $c";; esac; done
+          exit 1
+      - name: Ten runs of the changed test, without and with the change
+        if: matrix.kind == 'ten'
+        run: |
+          set +e; . "$RUNNER_TEMP/lib.sh"; bad=0
+          for v in ${PIECE}_RED ${PIECE}_BLIND $PIECE; do put $v; mapfile -t n < <(git diff --name-only HEAD^ HEAD | grep -E '[.]test[.]ts$'); echo "files: ${n[*]}"
+            for i in $(seq 10); do unit tsx/esm 4 "${n[@]}" > "$RUNNER_TEMP/o.txt" 2>&1; rc=$?
+              echo "##### ten $v $i exit $rc $(grep -E '^ℹ (pass|fail) ' "$RUNNER_TEMP/o.txt" | tr '\n' ' ') $(grep -E '^✖ ' "$RUNNER_TEMP/o.txt" | sed 's/ (.*//' | sort -u | grep -v failing | tr '\n' ' ')"
+              if [ $v != ${PIECE}_RED ]; then [ $rc = 0 ] || bad=1; else [ $rc != 0 ] || bad=1; fi; done; grep -A12 'failing tests:' "$RUNNER_TEMP/o.txt"; done
+          exit $bad
