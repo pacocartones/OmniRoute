@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildErrorBody } from "@omniroute/open-sse/utils/error";
-import { getRangeEndIso, getRangeStartIso } from "@/lib/usage/analyticsDateRange";
+import { getRangeStartIso } from "@/lib/usage/analyticsDateRange";
 import {
   dateKeyInTimeZone,
   fromDisplayDateTime,
@@ -120,7 +120,7 @@ async function computeAnalyticsResponse(
     const includeFlatRateEstimates = searchParams.get("includeFlatRateEstimates") === "true";
 
     const sinceIso = startDate || getRangeStartIso(range, zone.data);
-    const untilIso = getRangeEndIso(endDate ?? null);
+    const untilIso = endDate || null;
     const presetsParam = searchParams.get("presets");
 
     const apiKeys = await getApiKeys();
