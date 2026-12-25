@@ -251,14 +251,9 @@ export async function POST(request: Request) {
 
   const auditContext = getAuditRequestContext(request);
 
-  let body;
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+    const body = await request.json();
 
-  try {
     // Zod validation
     const validation = validateBody(createProviderSchema, body);
     if (isValidationFailure(validation)) {
