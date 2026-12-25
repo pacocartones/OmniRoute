@@ -883,7 +883,7 @@ omniroute restore                      # Restore from a previous snapshot
 omniroute health                       # Detailed health (breakers, cache, memory)
 omniroute quota                        # Provider quota usage
 omniroute cache                        # Cache status
-omniroute cache clear                  # Clear semantic + signature caches
+omniroute cache clear                  # Clear the semantic cache
 
 omniroute mcp status | restart         # MCP server status / restart
 omniroute a2a status | card            # A2A server status / agent card

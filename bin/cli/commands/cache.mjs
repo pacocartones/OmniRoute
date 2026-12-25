@@ -56,8 +56,7 @@ export async function runCacheStatusCommand(opts = {}) {
     }
 
     console.log(`\n\x1b[1m\x1b[36mCache Status\x1b[0m\n`);
-    console.log(`  Semantic hits:   ${stats.semanticHits || 0}`);
-    console.log(`  Signature hits:  ${stats.signatureHits || 0}`);
+    console.log(`  Semantic hits:   ${stats.hits || 0}`);
     if (stats.size !== undefined) console.log(`  Size:            ${stats.size}`);
     return 0;
   } catch (err) {
@@ -87,8 +86,8 @@ export async function runCacheClearCommand(opts = {}) {
   }
 
   try {
-    const res = await apiFetch("/api/cache/clear", {
-      method: "POST",
+    const res = await apiFetch("/api/cache", {
+      method: "DELETE",
       retry: false,
       timeout: 5000,
       acceptNotOk: true,
