@@ -10,6 +10,21 @@ export { loadCliPlugins } from "./plugins.mjs";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(__dirname, "..", "..", "package.json"), "utf8"));
 
+/** setTimeout cannot wait longer than this; it fires at once instead. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+/**
+ * Commander gives `--timeout` to the global option, also when the subcommand has its own.
+ * Hand the typed value to that option; anything but whole milliseconds keeps its default.
+ */
+function passTimeoutToCommand(program, command) {
+  const own = command.options.find((option) => option.long === "--timeout");
+  if (!own || program.getOptionValueSource("timeout") !== "cli") return;
+  const typed = program.getOptionValue("timeout");
+  if (!/^\d+$/.test(typed) || Number(typed) < 1 || Number(typed) > MAX_TIMEOUT_MS) return;
+  command.setOptionValueWithSource("timeout", own.parseArg ? own.parseArg(typed) : typed, "cli");
+}
+
 export function createProgram({ operatorAgyEnv } = {}) {
   const program = new Command();
 
@@ -35,6 +50,7 @@ export function createProgram({ operatorAgyEnv } = {}) {
     )
     .addOption(new Option("--lang <code>", t("program.lang")))
     .showHelpAfterError(true)
+    .hook("preAction", passTimeoutToCommand)
     .exitOverride();
 
   registerCommands(program, { operatorAgyEnv });
