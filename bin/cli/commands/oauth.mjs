@@ -196,8 +196,6 @@ async function runBrowserFlow(def, opts) {
 
   const exchangeRes = await apiFetch(`/api/oauth/${backendKey}/exchange`, {
     ...targetApiOptions(opts),
-    // The code works once: a short --timeout must not cut this request and send it again.
-    timeout: 300000,
     method: "POST",
     body: {
       code,
