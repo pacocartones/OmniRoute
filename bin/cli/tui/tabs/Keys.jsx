@@ -4,12 +4,11 @@ import { HeaderSwr } from "../../tui-components/HeaderSwr.jsx";
 import { DataTable } from "../../tui-components/DataTable.jsx";
 import { KeyMaskedDisplay } from "../../tui-components/KeyMaskedDisplay.jsx";
 
-// The widths fit a whole id on one line of an 80-column terminal, so that it can be copied.
 const SCHEMA = [
-  { key: "label", header: "Label", width: 16 },
-  { key: "key", header: "Key", width: 15 },
-  { key: "id", header: "ID", width: 36 },
-  { key: "active", header: "Active", width: 6, formatter: (v) => (v ? "✓" : "✗") },
+  { key: "label", header: "Label", width: 20 },
+  { key: "key", header: "Key", width: 24 },
+  { key: "scope", header: "Scope", width: 12 },
+  { key: "active", header: "Active", width: 8, formatter: (v) => (v ? "✓" : "✗") },
 ];
 
 export default function Keys({ baseUrl, apiKey }) {
@@ -30,10 +29,10 @@ export default function Keys({ baseUrl, apiKey }) {
           return (
             <DataTable
               rows={rows.map((k) => ({
-                label: k.name,
-                key: `${k.keyPrefix}***`,
-                id: k.id,
-                active: k.isActive,
+                label: k.label ?? k.id,
+                key: k.key ? `${k.key.slice(0, 6)}***${k.key.slice(-4)}` : "***",
+                scope: k.scope ?? "all",
+                active: k.active !== false,
               }))}
               schema={SCHEMA}
               selectable
