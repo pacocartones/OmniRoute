@@ -328,7 +328,7 @@ function registerSkillsMarketplace(skills) {
     .description(t("skills.mp.search.description"))
     .option("--category <c>", t("skills.mp.search.category"))
     .option("--tag <t>", t("skills.mp.search.tag"))
-    .option("--limit <n>", t("skills.mp.search.limit"), parsePositiveInt, 30)
+    .option("--limit <n>", t("skills.mp.search.limit"), parseInt, 30)
     .option("--sort <s>", t("skills.mp.search.sort"))
     .action(runMarketplaceSearch);
 
