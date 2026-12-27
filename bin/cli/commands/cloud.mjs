@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { apiFetch } from "../api.mjs";
 import { emit } from "../output.mjs";
 import { t } from "../i18n.mjs";
-import { parsePositiveInt, parseTimeoutMs } from "../utils/positiveInteger.mjs";
+import { parseTimeoutMs } from "../utils/positiveInteger.mjs";
 
 const AGENTS = ["codex", "devin", "jules"];
 
