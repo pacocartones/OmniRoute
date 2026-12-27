@@ -3,7 +3,7 @@ import { apiFetch } from "../api.mjs";
 import { mcpCallTool } from "../mcpClient.mjs";
 import { emit } from "../output.mjs";
 import { t } from "../i18n.mjs";
-import { parsePositiveInt, parseTimeoutMs } from "../utils/positiveInteger.mjs";
+import { parsePositiveInt } from "../utils/positiveInteger.mjs";
 
 function fmtTs(v) {
   if (!v) return "-";
